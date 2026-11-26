@@ -12,6 +12,7 @@ import argparse
 import importlib.util
 import itertools
 import os.path
+import re
 import stat
 import sys
 import time
@@ -3911,3 +3912,51 @@ def test_envvars(tmpdir, monkeypatch):
          'test': '=='},
         tmpdir=str(tmpdir))
     assert input_ == input_orig
+
+
+@pytest.mark.parametrize('flags, expected', [
+    ('', 0),
+    (None, 0),
+    ('DOTALL', re.DOTALL),
+    ('re.DOTALL', re.DOTALL),
+    ('DOTALL|VERBOSE', re.DOTALL | re.VERBOSE),
+    (' re.DOTALL | I ', re.DOTALL | re.IGNORECASE),
+    (['DOTALL', 're.VERBOSE|M'], re.DOTALL | re.VERBOSE | re.MULTILINE),
+])
+def test_make_re_flags(flags, expected):
+    """Test converting regular expression flags."""
+    assert _scripttestlib._make_re_flags(flags) == expected
+
+
+@pytest.mark.parametrize('flags', [
+    'DOTAL',
+    'DOTALL|',
+    'compile',
+    '__import__("os")',
+    ['DOTALL', 'X Y'],
+])
+def test_make_re_flags_invalid(flags):
+    """Test that invalid regular expression flags raise ValueError."""
+    with pytest.raises(ValueError, match='Unknown regular expression flag'):
+        _scripttestlib._make_re_flags(flags)
+
+
+def test_python_namespace(tmpdir):
+    """Test that Python code does not modify the module namespace."""
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo abc'},
+        'output': {
+            'stdout': [
+                {'python': 'return re.match("ab", value)'},
+                {'python': 'global _assert_funcs\n_assert_funcs = None\n'
+                           'return True'},
+                {'value': 'abc', 'transform-actual': {'python':
+                                                      'return value[:3]'}},
+            ],
+        },
+    }])
+    assert len(testcases) == 3
+    for testcase in testcases:
+        check_program_run(*testcase, tmpdir=str(tmpdir))
+    assert 'func' not in vars(_scripttestlib)
+    assert isinstance(_scripttestlib._assert_funcs, dict)

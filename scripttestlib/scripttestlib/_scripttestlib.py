@@ -1699,15 +1699,35 @@ def _re_search(patt, val, flags=''):
     return re.search(patt, val, flags=_make_re_flags(flags))
 
 
-def _make_re_flags(flags=''):
-    """Convert regex `flags` string to int value (``re.`` can be omitted)."""
-    if flags:
-        if isinstance(flags, list):
-            flags = '|'.join(flags)
-        flags = eval('|'.join(
-            ('re.' if not flag.startswith('re.') else '') + flag
-            for flag in flags.split('|')))
-    return flags or 0
+def _make_re_flags(flags: str | list[str] | None = '') -> int:
+    """Convert regular expression `flags` to an int value.
+
+    Args:
+        flags: Names of `re` flag constants, such as ``DOTALL`` or
+            ``re.DOTALL`` (the prefix ``re.`` can be omitted),
+            separated by ``|``, or a list of such strings
+
+    Returns:
+        The flags combined, 0 if `flags` is empty.
+
+    Raises:
+        ValueError: If a flag name is not the name of a `re` flag.
+    """
+    if not flags:
+        return 0
+    if isinstance(flags, list):
+        flags = '|'.join(flags)
+    result = 0
+    for name in str(flags).split('|'):
+        name = name.strip()
+        if name.startswith('re.'):
+            name = name[3:]
+        flag = getattr(re, name, None) if name else None
+        if not isinstance(flag, re.RegexFlag):
+            raise ValueError(
+                f'Unknown regular expression flag "{name}" in "{flags}"')
+        result |= flag
+    return result
 
 
 def _re_sub(patt, repl, val, count=0, flags=''):
@@ -1935,12 +1955,18 @@ def _transform_value_shell(value, code, **kwargs):
 
 
 def _exec_python_func(code, value):
-    """Execute Python code `code` (function body) with arg `value`."""
+    """Execute Python code `code` (function body) with arg `value`.
+
+    The code is executed in a namespace of its own, in which only the
+    module `re` is available, so that it cannot modify (or depend on)
+    the globals of this module.
+    """
     funcdef = ('def func(value):\n'
                + re.sub(r'^', '    ', code, flags=re.MULTILINE))
     # print(funcdef)
-    exec(funcdef, globals())
-    return func(value)
+    namespace = {'re': re}
+    exec(funcdef, namespace)
+    return namespace['func'](value)
 
 
 def _exec_shell(code, stdin, tmpdir=None, env=None):
