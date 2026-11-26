@@ -1568,8 +1568,8 @@ def _make_value(value, trans_key, global_trans=None, tmpdir=None, env=None,
     else:
         trans_value = value
     # print('_make_value before transform', repr(trans_value))
-    trans_value = _transform_value(trans_value, global_trans)
-    trans_value = _transform_value(trans_value, trans)
+    trans_value = _transform_value(trans_value, global_trans, tmpdir, env)
+    trans_value = _transform_value(trans_value, trans, tmpdir, env)
     # print('_make_value after transform', repr(trans_value))
     return trans_value
 
@@ -1597,7 +1597,7 @@ def _transform_value(value, trans, tmpdir=None, env=None):
         trans = [trans]
     # If value is a list, transform each item separately
     if isinstance(value, list):
-        return [_transform_value(item, trans) for item in value]
+        return [_transform_value(item, trans, tmpdir, env) for item in value]
     for transitem in trans:
         # If the transformation item is not a dict, treat the value as
         # the complete new value

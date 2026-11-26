@@ -3960,3 +3960,36 @@ def test_python_namespace(tmpdir):
         check_program_run(*testcase, tmpdir=str(tmpdir))
     assert 'func' not in vars(_scripttestlib)
     assert isinstance(_scripttestlib._assert_funcs, dict)
+
+
+def test_shell_transform_tmpdir_env(tmpdir):
+    """Test that shell transformations get the tmpdir and envvars.
+
+    Shell transformations of inputs (both input-specific and global
+    ones) and of list values should run in the temporary directory and
+    with the environment variables in "envvars".
+    """
+    testcases = _expand_value_testcases([{
+        'input': {
+            'cmdline': 'cat - in.txt',
+            'envvars': {'SCRIPTTEST_V': 'v'},
+            'stdin': {
+                'value': '',
+                'transform': {'shell': 'echo "$SCRIPTTEST_V"; pwd'},
+            },
+            'file:in.txt': 'w\n',
+            # Applied before the input-specific transformation
+            'transform': {'shell': 'cat; echo "$SCRIPTTEST_V"; pwd'},
+        },
+        'output': {
+            'stdout': [
+                {'value': {'shell': 'echo v; pwd; echo w; echo v; pwd'}},
+                {'value': ['x', 'y'], 'test': 'in',
+                 'transform-expected': {'shell': 'cat > /dev/null; pwd'},
+                 'transform-actual': {'shell': 'tail -1'}},
+            ],
+        },
+    }])
+    assert len(testcases) == 2
+    for testcase in testcases:
+        check_program_run(*testcase, tmpdir=str(tmpdir))
