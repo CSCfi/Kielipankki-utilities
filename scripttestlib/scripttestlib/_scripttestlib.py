@@ -1334,8 +1334,8 @@ class ProgramRunner:
         used only in error messages.
 
         Cache the output to cls._output. If the method is called with
-        the same `input_` several times in a row, the cached value is
-        returned instead of running the program again.
+        the same `input_` and `progpath` several times in a row, the
+        cached value is returned instead of running the program again.
 
         If the program does not finish within the timeout (``timeout``
         in `input_` or the value of --scripttest-timeout), kill it and
@@ -1429,9 +1429,11 @@ class ProgramRunner:
                             f.write(value)
             return stdin
 
-        if input_ == cls._input:
+        # Cache key: a copy of input_, so that changes to input_ do
+        # not affect it, and progpath, which affects the program run
+        if cls._input == (input_, progpath):
             return cls._output
-        cls._input = input_
+        cls._input = (deepcopy(input_), progpath)
         # print(input_, expected)
         prog, args, shell = get_prog_args(input_)
         env = make_env(input_)

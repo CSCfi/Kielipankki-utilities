@@ -3862,3 +3862,24 @@ def test_parse_timeout_option():
     for value in ('-1', 'inf', 'nan', 'x'):
         with pytest.raises(argparse.ArgumentTypeError):
             _scripttestlib._parse_timeout_option(value)
+
+
+def test_program_run_cache_progpath(tmpdir):
+    """Test that the program run cache takes into account progpath.
+
+    The same input with a different progpath may run a different
+    program, so the cached output must not be used.
+    """
+    for dirname in ('one', 'two'):
+        os.makedirs(os.path.join(tmpdir, dirname))
+        progname = os.path.join(tmpdir, dirname, 'scripttest-prog')
+        with open(progname, 'w') as outf:
+            outf.write(f'#! /bin/sh\necho {dirname}\n')
+        os.chmod(progname, 0o755)
+    input_ = {'cmdline': 'scripttest-prog'}
+    for dirname in ('one', 'two'):
+        check_program_run(
+            'Cache', input_, 'stdout',
+            {'value': dirname + '\n', 'test': '=='},
+            tmpdir=str(tmpdir),
+            progpath=os.path.join(tmpdir, dirname) + ':{PATH}')
