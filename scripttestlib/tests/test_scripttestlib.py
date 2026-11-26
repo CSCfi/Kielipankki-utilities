@@ -4049,3 +4049,58 @@ def test_shell_transform_tmpdir_env(tmpdir):
     assert len(testcases) == 2
     for testcase in testcases:
         check_program_run(*testcase, tmpdir=str(tmpdir))
+
+
+@pytest.mark.parametrize('input_, output', [
+    # latin-1 maps bytes one to one to characters
+    ({'cmdline': 'cat', 'stdin': '\xe4\xff'},
+     {'stdout': '\xe4\xff'}),
+    ({'cmdline': 'od -An -tx1', 'stdin': '\xff'},
+     {'stdout': {'regex': r'^ *ff\n$'}}),
+    ({'cmdline': 'od -An -tx1 in.txt', 'file:in.txt': '\xe4'},
+     {'stdout': {'regex': r'^ *e4\n$'}}),
+    ({'cmdline': "printf '\\344\\377' > out.txt", 'shell': True},
+     {'file:out.txt': '\xe4\xff'}),
+    ({'cmdline': "printf '\\344'", 'shell': True},
+     {'stdout': [
+         {'value': {'shell': "printf '\\377'"},
+          'transform-expected': {'shell': "tr '\\377' '\\344'"}},
+         {'shell': "test \"$(od -An -tx1)\" = ' e4'"},
+     ]}),
+])
+def test_encoding_latin1(input_, output, tmpdir):
+    """Test input and output in latin-1 (binary data)."""
+    testcases = _expand_value_testcases([{
+        'input': {**input_, 'encoding': 'latin-1'},
+        'output': output,
+    }])
+    for testcase in testcases:
+        check_program_run(*testcase, tmpdir=str(tmpdir))
+
+
+def test_encoding_utf8_invalid(tmpdir):
+    """Test that invalid UTF-8 is represented as backslash escapes."""
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': "printf '\\377'; printf 'a\\377' > out.txt",
+                  'shell': True},
+        'output': {'stdout': '\\xff', 'file:out.txt': 'a\\xff'},
+    }])
+    assert len(testcases) == 2
+    for testcase in testcases:
+        check_program_run(*testcase, tmpdir=str(tmpdir))
+
+
+@pytest.mark.parametrize('encoding, error', [
+    ('utf-9', 'Unknown encoding'),
+    (1, 'Unknown encoding'),
+    (None, 'Unknown encoding'),
+    ('rot13', 'Not a text encoding'),
+    ('base64', 'Not a text encoding'),
+])
+def test_encoding_unknown(encoding, error):
+    """Test that an unknown or non-text encoding raises ValueError."""
+    with pytest.raises(ValueError, match=error):
+        _expand_value_testcases([{
+            'input': {'cmdline': 'echo', 'encoding': encoding},
+            'output': {'returncode': 0},
+        }])

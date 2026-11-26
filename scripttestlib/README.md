@@ -219,6 +219,11 @@ test case:
     -   `files`: a dict of input files with file names as keys and
         values as for `file:FNAME`. Both `files` and `file:FNAME` can
         be used, but each file must be specified only once.
+    -   `encoding`: the encoding of standard input, standard output,
+        standard error, input and output files and the input and
+        output of shell commands in values, transformations and tests
+        (`str`: the name of a text encoding supported by Python;
+        default: `utf-8`); see [below](#encoding-and-line-breaks)
     -   `timeout`: the maximum running time of the program and of
         each shell command in values, transformations and tests in
         seconds, after which the test fails (a finite non-negative
@@ -325,9 +330,9 @@ test case:
         stage) and with the environment variables specified in
         `envvars`.
 
-    For all keys except `name`, `args`, `shell`, `timeout` and
-    `transform`, the value for the key may be a list of values of the
-    indicated type, in which case separate tests are generated for
+    For all keys except `name`, `args`, `shell`, `encoding`, `timeout`
+    and `transform`, the value for the key may be a list of values of
+    the indicated type, in which case separate tests are generated for
     each combination of list items. For example, `{cmdline: [c1, c2], stdin: [s1, s2]}`
     corresponds to inputs `[{cmdline: c1, stdin: s1}, {cmdline: c1,
     stdin: s2}, {cmdline: c2, stdin: s1}, {cmdline: c2, stdin: s2}]`
@@ -538,8 +543,24 @@ test case:
 ### Encoding and line breaks
 
 Standard input, standard output, standard error and input and output
-files are encoded in UTF-8. Line breaks are not translated, so CR LF
-line breaks are kept as they are.
+files are encoded in UTF-8, unless another encoding is specified with
+the input key `encoding`. The encoding does not affect the command
+line or environment variables. In the output, bytes that are invalid
+in the encoding are represented as backslash escapes, such as `\xff`,
+so that they make a test fail instead of causing an error. A character
+in the input that cannot be encoded in the encoding causes an error.
+Test case files in YAML are read in UTF-8.
+
+The encoding `latin-1` (ISO-8859-1) maps each byte to the Unicode
+character with the same code, so it can be used to test binary data or
+data in an encoding other than UTF-8 byte by byte. In YAML, a byte can
+then be written as the escape `\x`*NN* in a double-quoted string, for
+example `"\xe4\xff"` for the bytes 0xE4 and 0xFF. The encoding can also
+be specified for several test cases in [default
+values](#default-values).
+
+Line breaks are not translated, so CR LF line breaks are kept as they
+are.
 
 YAML normalizes line breaks in block scalars (`|` and `>`) and in
 multi-line flow scalars to LF, so a CR has to be written as the escape

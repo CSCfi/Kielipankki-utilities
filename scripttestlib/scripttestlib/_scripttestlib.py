@@ -21,6 +21,7 @@ information.
 from __future__ import annotations
 
 import argparse
+import codecs
 import glob
 import importlib
 import importlib.util
@@ -56,6 +57,9 @@ _TestcaseTuple = tuple[Any, Any, Any, Any]
 # Scripttest granularity: one of "value", "outputitem" or "programrun"; see the
 # help text in add_pytest_option_scripttest_granularity for more information.
 _option_scripttest_granularity = 'value'
+
+# Default encoding of program input and output and files
+_default_encoding = 'utf-8'
 
 # Default timeout in seconds for program runs and shell commands; 0 for
 # no timeout. See the help text in add_pytest_option_scripttest_timeout.
@@ -173,6 +177,36 @@ def set_scripttest_timeout(timeout: float) -> None:
 def _get_timeout() -> float:
     """Return the value of the custom --scripttest-timeout option."""
     return _option_scripttest_timeout
+
+
+def _check_encoding(encoding: Any) -> str:
+    """Return `encoding` if it is a valid text encoding name.
+
+    Args:
+        encoding: The encoding name to check
+
+    Returns:
+        `encoding`, if it is the name of a text encoding known to
+        Python.
+
+    Raises:
+        ValueError: If `encoding` is not a known encoding name or if it
+            is not a text encoding (such as ``rot13`` or ``base64``).
+    """
+    try:
+        if not isinstance(encoding, str):
+            raise LookupError
+        codecs.lookup(encoding)
+    except LookupError:
+        raise ValueError(f'Unknown encoding: {encoding!r}') from None
+    try:
+        # Non-text codecs cannot be used with str.encode and
+        # bytes.decode
+        ''.encode(encoding)
+        b''.decode(encoding)
+    except LookupError:
+        raise ValueError(f'Not a text encoding: {encoding!r}') from None
+    return encoding
 
 
 def _check_timeout(timeout: Any) -> float:
@@ -519,6 +553,7 @@ _allowed_keys = {
         'file:.+',
         'transform',
         'timeout',
+        'encoding',
         'defs',
     },
     'output': {
@@ -660,6 +695,8 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
             _check_testcase_keys(input_, 'input')
             if 'timeout' in input_:
                 _check_timeout(input_['timeout'])
+            if 'encoding' in input_:
+                _check_encoding(input_['encoding'])
             output = get_value(default_output, get_output_value(tc))
             _convert_files_dict(output, 'output')
             _check_testcase_keys(output, 'output')
@@ -699,7 +736,8 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         {cmdline: c2, stdin: s1}, {cmdline: c2, stdin: s2}]`.
         """
         # The keys whose values are not expanded
-        exclude_keys = {'name', 'args', 'shell', 'transform', 'timeout'}
+        exclude_keys = {
+            'name', 'args', 'shell', 'transform', 'timeout', 'encoding'}
         expanded = []
         for input_ in inputs:
             # input_ may be None
@@ -1292,11 +1330,14 @@ class _RunContext:
             files
         env: The environment variables; `None` for those of the
             current process
+        encoding: The encoding of standard input and output, files and
+            the input and output of shell commands
         timeout: The timeout in seconds for the program run and for
             each shell command; 0 for no timeout
     """
     tmpdir: str
     env: dict[str, str] | None
+    encoding: str
     timeout: float
 
 
@@ -1319,10 +1360,10 @@ class ProgramRunner:
                      timed_out: str | None = None) -> None:
             """Initialize with the dict `val` and run context `ctx`.
 
-            Output files are read from ``ctx.tmpdir``; `ctx` is also
-            used for shell commands in tests. If the program run timed
-            out, `timed_out` is a message describing it; otherwise
-            `None`.
+            Output files are read from ``ctx.tmpdir`` in
+            ``ctx.encoding``; `ctx` is also used for shell commands in
+            tests. If the program run timed out, `timed_out` is a
+            message describing it; otherwise `None`.
             """
             super().__init__()
             if isinstance(val, dict):
@@ -1342,7 +1383,7 @@ class ProgramRunner:
                 return self[key]
             elif key.startswith('file:'):
                 return _get_file_content(key.split(':', maxsplit=1)[1],
-                                         self.ctx.tmpdir)
+                                         self.ctx.tmpdir, self.ctx.encoding)
             return default
 
     @classmethod
@@ -1372,6 +1413,7 @@ class ProgramRunner:
                 cmdline = _make_value(
                     input_['cmdline'], 'transform',
                     _RunContext(tmpdir=None, env=None,
+                                encoding=_default_encoding,
                                 timeout=_get_timeout()))
                 if not cmdline:
                     raise ValueError('Empty cmdline in test "' + name + '"')
@@ -1460,7 +1502,7 @@ class ProgramRunner:
                     if value is not None:
                         # No newline translation, so that CRLF is kept
                         with open(os.path.join(ctx.tmpdir, fname), 'w',
-                                  encoding='utf-8', newline='') as f:
+                                  encoding=ctx.encoding, newline='') as f:
                             f.write(value)
             return stdin
 
@@ -1474,6 +1516,7 @@ class ProgramRunner:
         timeout = input_.get('timeout')
         ctx = _RunContext(
             tmpdir=tmpdir, env=make_env(input_),
+            encoding=input_.get('encoding', _default_encoding),
             timeout=_get_timeout() if timeout is None else timeout)
         stdin = create_files(input_, ctx)
         # Run the command
@@ -1529,10 +1572,9 @@ def check_program_run(name, input_, outputitem, expected, tmpdir,
     Please see README.md for more details on the values of `input_` and
     `expected` (output).
 
-    All input and output is currently assumed to be encoded in UTF-8.
+    Input and output are encoded in the encoding specified with the
+    key ``encoding`` in `input_` (default: UTF-8).
     """
-    # TODO: Possible enhancements:
-    # - Allow specifying input and output encodings.
 
     def getfirst(value):
         return value[0] if isinstance(value, (list, tuple)) else value
@@ -1549,17 +1591,19 @@ def check_program_run(name, input_, outputitem, expected, tmpdir,
         _check_output(name, output, outputitem_item, expected[itemnum])
 
 
-def _get_file_content(fname, dir_):
+def _get_file_content(fname, dir_, encoding):
     """Return the content of file `fname` in directory `dir_`.
 
-    The file is read as UTF-8 without newline translation, so that
-    CR LF line breaks are kept. Return `None` if the file does not
-    exist.
+    The file is read in `encoding` without newline translation, so
+    that CR LF line breaks are kept. Bytes invalid in `encoding` are
+    represented as backslash escapes. Return `None` if the file does
+    not exist.
     """
     fname = os.path.join(dir_, fname)
     if not os.path.isfile(fname):
         return None
-    with open(fname, 'r', encoding='utf-8', newline='') as f:
+    with open(fname, 'r', encoding=encoding, errors='backslashreplace',
+              newline='') as f:
         value = f.read()
     return value
 
@@ -1720,7 +1764,7 @@ def _handle_special_value(value, value_type, ctx, supported_keys=None):
         elif 'shell' in value:
             return _exec_shell(value['shell'], '', ctx)[0]
         elif 'file' in value:
-            return _get_file_content(value['file'], ctx.tmpdir)
+            return _get_file_content(value['file'], ctx.tmpdir, ctx.encoding)
     return value
 
 
@@ -2001,7 +2045,9 @@ def _exec_python_func(code, value):
 def _exec_shell(code, stdin, ctx):
     """Execute shell `code` with `stdin` input in run context `ctx`.
 
-    Run `code` in ``ctx.tmpdir`` with environment ``ctx.env``. Fail
+    Run `code` in ``ctx.tmpdir`` with environment ``ctx.env``, and
+    encode `stdin` and decode the output in ``ctx.encoding``, with
+    invalid bytes in the output represented as backslash escapes. Fail
     the test if `code` does not finish within ``ctx.timeout``.
     """
     # print('_exec_shell', code, stdin, ctx)
@@ -2040,9 +2086,12 @@ def _run_process(
     Args:
         args: The program and its arguments (a list), or a command
             line for the shell (a string) if `shell` is `True`
-        stdin: Standard input for the process, encoded in UTF-8
+        stdin: Standard input for the process
         ctx: The run context: the working directory, the environment
-            variables and the timeout (0 for no timeout)
+            variables, the encoding of `stdin` and the output (invalid
+            bytes in the output are represented as backslash escapes,
+            so that they make a test fail instead of raising
+            `UnicodeDecodeError`) and the timeout (0 for no timeout)
         shell: Whether to run `args` with the shell
 
     Returns:
@@ -2055,7 +2104,7 @@ def _run_process(
     proc = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, shell=shell,
                  cwd=ctx.tmpdir, env=ctx.env, start_new_session=True)
     try:
-        stdout, stderr = proc.communicate(stdin.encode('utf-8'),
+        stdout, stderr = proc.communicate(stdin.encode(ctx.encoding),
                                           timeout=ctx.timeout or None)
     except TimeoutExpired:
         _kill_process_group(proc)
@@ -2066,7 +2115,9 @@ def _run_process(
         _kill_process_group(proc)
         proc.wait()
         raise
-    return stdout.decode('utf-8'), stderr.decode('utf-8'), proc.returncode
+    return (stdout.decode(ctx.encoding, errors='backslashreplace'),
+            stderr.decode(ctx.encoding, errors='backslashreplace'),
+            proc.returncode)
 
 
 def _kill_process_group(proc: Popen) -> None:
