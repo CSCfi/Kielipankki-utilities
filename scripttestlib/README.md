@@ -97,6 +97,14 @@ pytest session. Running several collections in one session may work
 with `pytest --import-mode=importlib`, provided that the tests of the
 collections do not rely on importing modules from the package `tests`.
 
+A test fails if running the program to be tested takes more than 60
+seconds, after which the program and its child processes are killed.
+The timeout can be changed with the pytest option
+`--scripttest-timeout=`*SECONDS* (`0` for no timeout) and for an
+individual test with the input key `timeout` (see
+[below](#test-cases)). The option also limits the running time of each
+shell command in transformations, values and tests.
+
 ### Grouped test output
 
 By default, `scripttestlib` tests are organized by their source files
@@ -211,6 +219,10 @@ test case:
     -   `files`: a dict of input files with file names as keys and
         values as for `file:FNAME`. Both `files` and `file:FNAME` can
         be used, but each file must be specified only once.
+    -   `timeout`: the maximum running time of the program in
+        seconds, after which the test fails (a finite non-negative
+        `int` or `float`; `0` for no timeout); overrides the value of
+        the pytest option `--scripttest-timeout` (default: 60)
     -   `transform`: transform the base content of standard input and
         all input files according to the specified options
         (`list(dict)`, `dict`, `str` or `int`). Currently the
@@ -312,10 +324,10 @@ test case:
         stage) and with the environment variables specified in
         `envvars`.
 
-    For all keys except `name`, `args`, `shell` and `transform`, the
-    value for the key may be a list of values of the indicated type,
-    in which case separate tests are generated for each combination of
-    list items. For example, `{cmdline: [c1, c2], stdin: [s1, s2]}`
+    For all keys except `name`, `args`, `shell`, `timeout` and
+    `transform`, the value for the key may be a list of values of the
+    indicated type, in which case separate tests are generated for
+    each combination of list items. For example, `{cmdline: [c1, c2], stdin: [s1, s2]}`
     corresponds to inputs `[{cmdline: c1, stdin: s1}, {cmdline: c1,
     stdin: s2}, {cmdline: c2, stdin: s1}, {cmdline: c2, stdin: s2}]`
 

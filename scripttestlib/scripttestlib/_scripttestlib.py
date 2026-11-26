@@ -20,14 +20,17 @@ information.
 
 from __future__ import annotations
 
+import argparse
 import glob
 import importlib
 import importlib.util
 import inspect
+import math
 import os
 import os.path
 import re
 import shlex
+import signal
 import sys
 import weakref
 
@@ -35,7 +38,7 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from itertools import product
-from subprocess import Popen, PIPE
+from subprocess import Popen, PIPE, TimeoutExpired
 from types import ModuleType
 from typing import Any
 
@@ -53,6 +56,11 @@ _TestcaseTuple = tuple[Any, Any, Any, Any]
 # help text in add_pytest_option_scripttest_granularity for more information.
 _option_scripttest_granularity = 'value'
 
+# Default timeout in seconds for program runs and shell commands; 0 for
+# no timeout. See the help text in add_pytest_option_scripttest_timeout.
+_default_scripttest_timeout: float = 60
+_option_scripttest_timeout = _default_scripttest_timeout
+
 # Default patterns for test case file names: scripttest{_,s/}*.{py,yaml,yml}
 _testcase_filespecs_default = [
     f'scripttest{suff}*.{ext}' for suff in ('_', 's/')
@@ -64,7 +72,9 @@ _option_parsers = weakref.WeakSet()
 
 
 def add_pytest_options(parser: pytest.Parser) -> None:
-    """Add scripttestlib custom options, currently --scripttest-granularity.
+    """Add scripttestlib custom options.
+
+    The options are --scripttest-granularity and --scripttest-timeout.
 
     Do nothing if the options have already been added to `parser`, so
     that the function can be called from the ``conftest.py`` files of
@@ -76,11 +86,13 @@ def add_pytest_options(parser: pytest.Parser) -> None:
     # If more custom options are added for scripttestlib, handle them
     # here
     add_pytest_option_scripttest_granularity(parser)
+    add_pytest_option_scripttest_timeout(parser)
 
 
 def set_options_from_pytest_config(config: pytest.Config) -> None:
     """Configure scripttestlib based on custom command-line option(s)."""
     set_scripttest_granularity(config.option.scripttest_granularity)
+    set_scripttest_timeout(config.option.scripttest_timeout)
 
 
 def add_pytest_option_scripttest_granularity(parser):
@@ -106,6 +118,81 @@ def set_scripttest_granularity(granularity):
 def _get_granularity():
     """Return the value of the custom --scripttest-granularity option"""
     return _option_scripttest_granularity
+
+
+def add_pytest_option_scripttest_timeout(parser: pytest.Parser) -> None:
+    """Add custom option --scripttest-timeout to pytest option parser."""
+    parser.getgroup('scripttestlib').addoption(
+        '--scripttest-timeout',
+        type=_parse_timeout_option, default=_default_scripttest_timeout,
+        metavar='SECONDS',
+        help=('Fail a scripttestlib test if running the program to be'
+              ' tested takes more than SECONDS seconds, unless overridden'
+              ' with "timeout" in the test input; also limit the'
+              ' running time of shell commands in transformations,'
+              ' values and tests; 0 for no timeout'
+              ' (default: %(default)s).')
+        )
+
+
+def _parse_timeout_option(value: str) -> float:
+    """Convert and check the value of the option --scripttest-timeout.
+
+    Args:
+        value: The option value
+
+    Returns:
+        `value` as a `float`.
+
+    Raises:
+        argparse.ArgumentTypeError: If `value` is not a valid timeout
+            (see `_check_timeout`).
+    """
+    try:
+        return _check_timeout(float(value))
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+
+
+def set_scripttest_timeout(timeout: float) -> None:
+    """Set the default timeout of program runs and shell commands.
+
+    The timeout is set to `timeout` seconds.
+
+    Args:
+        timeout: Timeout in seconds; 0 for no timeout
+
+    Raises:
+        ValueError: If `timeout` is not a valid timeout (see
+            `_check_timeout`).
+    """
+    global _option_scripttest_timeout
+    _option_scripttest_timeout = _check_timeout(timeout)
+
+
+def _get_timeout() -> float:
+    """Return the value of the custom --scripttest-timeout option."""
+    return _option_scripttest_timeout
+
+
+def _check_timeout(timeout: Any) -> float:
+    """Return `timeout` if it is a valid timeout value.
+
+    Args:
+        timeout: The timeout value to check
+
+    Returns:
+        `timeout`, if it is a finite non-negative number (seconds).
+
+    Raises:
+        ValueError: If `timeout` is not a finite non-negative number.
+    """
+    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout) or timeout < 0):
+        raise ValueError(
+            f'Invalid timeout: {timeout!r}: expected a finite non-negative'
+            ' number of seconds')
+    return timeout
 
 
 def _get_test_dir() -> str:
@@ -431,6 +518,7 @@ _allowed_keys = {
         'files',
         'file:.+',
         'transform',
+        'timeout',
         'defs',
     },
     'output': {
@@ -570,6 +658,8 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
             inputname = (input_ or {}).get('name') or ''
             input_ = get_value(default_input, input_)
             _check_testcase_keys(input_, 'input')
+            if 'timeout' in input_:
+                _check_timeout(input_['timeout'])
             output = get_value(default_output, get_output_value(tc))
             _convert_files_dict(output, 'output')
             _check_testcase_keys(output, 'output')
@@ -609,7 +699,7 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         {cmdline: c2, stdin: s1}, {cmdline: c2, stdin: s2}]`.
         """
         # The keys whose values are not expanded
-        exclude_keys = {'name', 'args', 'shell', 'transform'}
+        exclude_keys = {'name', 'args', 'shell', 'transform', 'timeout'}
         expanded = []
         for input_ in inputs:
             # input_ may be None
@@ -1205,14 +1295,19 @@ class ProgramRunner:
         Class wrapping the output of a program run
         """
 
-        def __init__(self, val, tmpdir='', env=None):
-            """Initialize with the dict `val`, files in `tmpdir`, env `env`."""
+        def __init__(self, val, tmpdir='', env=None, timed_out=None):
+            """Initialize with the dict `val`, files in `tmpdir`, env `env`.
+
+            If the program run timed out, `timed_out` is a message
+            describing it; otherwise `None`.
+            """
             super().__init__()
             if isinstance(val, dict):
                 self.update(val)
             # print('_Output', val, tmpdir, env)
             self.tmpdir = tmpdir
             self.env = env
+            self.timed_out = timed_out
 
         def get(self, key, default=None):
             """Like dict.get, but with special treatment of keys "file:FNAME"
@@ -1241,6 +1336,11 @@ class ProgramRunner:
         Cache the output to cls._output. If the method is called with
         the same `input_` several times in a row, the cached value is
         returned instead of running the program again.
+
+        If the program does not finish within the timeout (``timeout``
+        in `input_` or the value of --scripttest-timeout), kill it and
+        its child processes and return an output with the attribute
+        `timed_out` set to a message (the result is cached as well).
         """
 
         def get_prog_args(input_):
@@ -1336,15 +1436,24 @@ class ProgramRunner:
         prog, args, shell = get_prog_args(input_)
         env = make_env(input_)
         stdin = create_files(input_, tmpdir, env)
+        timeout = input_.get('timeout')
+        if timeout is None:
+            timeout = _get_timeout()
         # Run the command
         # print('running', args)
-        proc = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env,
-                     shell=shell, cwd=tmpdir)
-        stdout, stderr = proc.communicate(stdin)
+        try:
+            stdout, stderr, returncode = _run_process(
+                args, stdin, shell=shell, cwd=tmpdir, env=env,
+                timeout=timeout)
+        except _ProgramTimeout as e:
+            cmd = args if isinstance(args, str) else shlex.join(args)
+            cls._output = cls._Output(
+                {}, tmpdir=tmpdir, env=env, timed_out=f'{e}: {cmd}')
+            return cls._output
         cls._output = cls._Output({
             'stdout': stdout.decode('UTF-8'),
             'stderr': stderr.decode('UTF-8'),
-            'returncode': proc.returncode,
+            'returncode': returncode,
         }, tmpdir=tmpdir, env=env)
         return cls._output
 
@@ -1396,6 +1505,8 @@ def check_program_run(name, input_, outputitem, expected, tmpdir,
     # print("run", input_, outputitem, expected)
     output = ProgramRunner.run(
         getfirst(name), getfirst(input_), tmpdir, progpath)
+    if output.timed_out:
+        pytest.fail(f'{getfirst(name)}: {output.timed_out}', pytrace=False)
     if not isinstance(outputitem, (list, tuple)):
         outputitem = [outputitem]
         expected = [expected]
@@ -1822,10 +1933,85 @@ def _exec_python_func(code, value):
 
 
 def _exec_shell(code, stdin, tmpdir=None, env=None):
-    """Execute shell `code` with `stdin` input in `tmpdir` with env `env`."""
+    """Execute shell `code` with `stdin` input in `tmpdir` with env `env`.
+
+    Fail the test if `code` does not finish within the timeout
+    specified with --scripttest-timeout.
+    """
     # print('_exec_shell', code, stdin, tmpdir, env)
-    proc = Popen(code, stdin=PIPE, stdout=PIPE, stderr=PIPE, shell=True,
-                 cwd=tmpdir, env=env)
-    stdout, stderr = proc.communicate(stdin.encode('UTF-8'))
-    # print('->', stdout, stderr, proc.returncode)
-    return stdout.decode('UTF-8'), stderr.decode('UTF-8'), proc.returncode
+    try:
+        stdout, stderr, returncode = _run_process(
+            code, stdin.encode('UTF-8'), shell=True, cwd=tmpdir, env=env,
+            timeout=_get_timeout())
+    except _ProgramTimeout as e:
+        pytest.fail(f'Shell command {e}: {code}', pytrace=False)
+    # print('->', stdout, stderr, returncode)
+    return stdout.decode('UTF-8'), stderr.decode('UTF-8'), returncode
+
+
+class _ProgramTimeout(Exception):
+    """Exception raised by `_run_process` when a process times out."""
+
+    def __init__(self, timeout: float) -> None:
+        super().__init__(f'timed out after {timeout:g} s')
+        self.timeout = timeout
+
+
+def _run_process(
+        args: str | Sequence[str],
+        stdin: bytes,
+        *,
+        shell: bool = False,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        timeout: float | None = None,
+) -> tuple[bytes, bytes, int]:
+    """Run a process with input `stdin`, return its output and return code.
+
+    The process is run in a session (and process group) of its own,
+    so that on a timeout (or an exception, such as
+    `KeyboardInterrupt`), it can be killed together with its child
+    processes, such as those started by a shell or a shell script.
+    Otherwise, a child process could keep the output pipes open and
+    reading the output would hang.
+
+    Args:
+        args: The program and its arguments (a list), or a command
+            line for the shell (a string) if `shell` is `True`
+        stdin: Standard input for the process
+        shell: Whether to run `args` with the shell
+        cwd: The working directory for the process
+        env: The environment variables for the process; if `None`,
+            those of the current process
+        timeout: Timeout in seconds; 0 or `None` for no timeout
+
+    Returns:
+        A tuple (stdout, stderr, returncode).
+
+    Raises:
+        _ProgramTimeout: If the process does not finish within
+            `timeout` seconds.
+    """
+    proc = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, shell=shell,
+                 cwd=cwd, env=env, start_new_session=True)
+    try:
+        stdout, stderr = proc.communicate(stdin, timeout=timeout or None)
+    except TimeoutExpired:
+        _kill_process_group(proc)
+        # Wait for the process and close the pipes
+        proc.communicate()
+        raise _ProgramTimeout(timeout) from None
+    except BaseException:
+        _kill_process_group(proc)
+        proc.wait()
+        raise
+    return stdout, stderr, proc.returncode
+
+
+def _kill_process_group(proc: Popen) -> None:
+    """Kill the process group of `proc` (with the id of the process)."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        # The process group no longer exists
+        pass

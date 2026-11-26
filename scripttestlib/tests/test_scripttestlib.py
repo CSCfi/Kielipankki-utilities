@@ -8,11 +8,13 @@ Very basic pytest tests for scripttestlib.
 """
 
 
+import argparse
 import importlib.util
 import itertools
 import os.path
 import stat
 import sys
+import time
 
 from copy import deepcopy
 from types import ModuleType
@@ -24,7 +26,7 @@ import yaml
 from scripttestlib import (
     collect_testcases, collect_testcases_by_file, check_program_run,
     expand_testcases, dict_deep_update, make_param_id,
-    make_parametrized_test_functions)
+    make_parametrized_test_functions, set_scripttest_timeout)
 from scripttestlib import _scripttestlib
 
 
@@ -3780,3 +3782,83 @@ def test_valid_status(status, markname, reason):
     assert mark.name == markname
     if reason:
         assert mark.kwargs['reason'] == reason
+
+
+@pytest.mark.parametrize('input_', [
+    {'cmdline': 'sleep 5'},
+    # Without killing the process group, cat would keep stdout open
+    {'cmdline': 'sleep 30 | cat', 'shell': True},
+    # The shell exits but its background child keeps stdout open
+    {'cmdline': 'sleep 30 &', 'shell': True},
+])
+def test_timeout(input_, tmpdir):
+    """Test that a program run times out with input "timeout"."""
+    testcases = _expand_value_testcases([{
+        'name': 'Timeout',
+        'input': {**input_, 'timeout': 1},
+        'output': {'stdout': '', 'returncode': 0},
+    }])
+    assert len(testcases) == 2
+    start = time.monotonic()
+    with pytest.raises(pytest.fail.Exception,
+                       match=r'^fname 1: Timeout: .*timed out after 1 s: sleep'):
+        check_program_run(*testcases[0], tmpdir=str(tmpdir))
+    assert time.monotonic() - start < 4
+    # The timed-out result is cached, so the second test of the same
+    # program run fails immediately
+    start = time.monotonic()
+    with pytest.raises(pytest.fail.Exception, match='timed out'):
+        check_program_run(*testcases[1], tmpdir=str(tmpdir))
+    assert time.monotonic() - start < 0.5
+
+
+def test_timeout_option(tmpdir, monkeypatch):
+    """Test the default timeout and overriding it with timeout: 0."""
+    monkeypatch.setattr(_scripttestlib, '_option_scripttest_timeout', 0)
+    set_scripttest_timeout(0.5)
+    testcases = _expand_value_testcases([
+        {
+            'name': 'Default timeout',
+            'input': {'cmdline': 'sleep 2'},
+            'output': {'returncode': 0},
+        },
+        {
+            'name': 'No timeout',
+            'input': {'cmdline': 'sleep 1', 'timeout': 0},
+            'output': {'returncode': 0},
+        },
+        {
+            'name': 'Shell test with default timeout',
+            'input': {'cmdline': 'echo a'},
+            'output': {'stdout': {'shell': 'sleep 2'}},
+        },
+    ])
+    with pytest.raises(pytest.fail.Exception,
+                       match=r'^fname 1: Default timeout: .*timed out after 0.5 s'):
+        check_program_run(*testcases[0], tmpdir=str(tmpdir))
+    check_program_run(*testcases[1], tmpdir=str(tmpdir))
+    with pytest.raises(pytest.fail.Exception,
+                       match=r'^Shell command timed out after 0.5 s: sleep'):
+        check_program_run(*testcases[2], tmpdir=str(tmpdir))
+
+
+@pytest.mark.parametrize('timeout', [-1, 'x', True, float('inf'),
+                                     float('nan')])
+def test_invalid_timeout(timeout):
+    """Test that an invalid timeout raises ValueError."""
+    with pytest.raises(ValueError, match='Invalid timeout'):
+        _expand_value_testcases([{
+            'input': {'cmdline': 'echo', 'timeout': timeout},
+            'output': {'returncode': 0},
+        }])
+    with pytest.raises(ValueError, match='Invalid timeout'):
+        set_scripttest_timeout(timeout)
+
+
+def test_parse_timeout_option():
+    """Test converting and checking the value of --scripttest-timeout."""
+    assert _scripttestlib._parse_timeout_option('0.5') == 0.5
+    assert _scripttestlib._parse_timeout_option('0') == 0
+    for value in ('-1', 'inf', 'nan', 'x'):
+        with pytest.raises(argparse.ArgumentTypeError):
+            _scripttestlib._parse_timeout_option(value)

@@ -26,6 +26,7 @@ from ._scripttestlib import (
     add_pytest_options,
     set_options_from_pytest_config,
     set_scripttest_granularity,
+    set_scripttest_timeout,
     make_param_id,
     collect_testcases,
     collect_testcases_by_file,
