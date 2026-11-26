@@ -363,7 +363,8 @@ test case:
            (same options as for input transformations above)
     3. a dict with test names (see below) as keys and expected values
        as values (the value may also be a list, in which case each
-       item in the list is treated as a separate value to be tested);
+       item in the list is treated as a separate value to be tested),
+       and optionally `name` for a name for the subtest;
     4. a list whose items may be any of the other: all tests must
        pass; or
 	5. a dict with `transform` (`transform-expected`) or
@@ -407,6 +408,15 @@ test case:
         with the environment variables specified in `envvars` of
         `input`. The command should *not* change the input and output
         files.
+
+    Custom tests can be added with
+    `scripttestlib.add_output_test(`*name*`, `*test\_fn*`)`, where
+    *test\_fn* is a function taking the expected and the actual value
+    as arguments and returning a true value if the test passes.
+    Hyphens and underscores in *name* are equivalent, and the names
+    and aliases of the built-in tests cannot be used. Options
+    following the name of a custom test in a test case (separated by
+    whitespace) are ignored.
 
     For the tests `regex` (`matches`) and `not-regex` (`not-matches`),
     a value for the `flags` parameter to the `re.search` function can

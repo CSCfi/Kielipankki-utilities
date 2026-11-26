@@ -25,6 +25,7 @@ from scripttestlib import (
     collect_testcases, collect_testcases_by_file, check_program_run,
     expand_testcases, dict_deep_update, make_param_id,
     make_parametrized_test_functions)
+from scripttestlib import _scripttestlib
 
 
 # TODO: Test more scripttestlib features, also failing tests.
@@ -3575,3 +3576,104 @@ def test_grouped_output_transform_not_dropped(expected, tmpdir):
     assert len(testcases) == 1
     with pytest.raises(AssertionError):
         check_program_run(*testcases[0], tmpdir=str(tmpdir))
+
+
+@pytest.mark.parametrize('test_name, exp_val', [
+    ('not-contains', 'abc'),
+    ('not_contains', 'abc'),
+    ('not-regex DOTALL', 'a.c'),
+    ('not-matches', 'a.c'),
+    ('!=', 'abc\n'),
+])
+def test_grouped_transform_test_names(test_name, exp_val, tmpdir):
+    """Test that tests in a dict are kept with grouped transformations.
+
+    Test names with hyphens and options should be recognized, so that
+    the tests are not dropped silently.
+    """
+    testcases = _expand_value_testcases([{
+        'name': 'Grouped transformation, test name ' + test_name,
+        'input': {'cmdline': 'echo abc'},
+        'output': {'stdout': {test_name: exp_val, 'name': 'subtest'}},
+        'transform': [{'output-actual': {'stdout': {'append': ''}}}],
+    }])
+    assert len(testcases) == 1
+    assert testcases[0][0].endswith('(subtest): stdout')
+    with pytest.raises(AssertionError):
+        check_program_run(*testcases[0], tmpdir=str(tmpdir))
+
+
+def test_unknown_test_name():
+    """Test that an unknown test name raises ValueError."""
+    # With a grouped transformation, at expansion
+    with pytest.raises(ValueError, match='Unknown test "not-contain"'):
+        _expand_value_testcases([{
+            'input': {'cmdline': 'echo abc'},
+            'output': {'stdout': {'not-contain': 'abc'}},
+            'transform': [{'output-actual': {'stdout': {'append': ''}}}],
+        }])
+
+
+def test_dict_of_tests_with_name(tmpdir):
+    """Test that "name" in a dict of tests is not treated as a test."""
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo abc'},
+        'output': {'stdout': {'contains': 'b', 'name': 'subtest'}},
+    }])
+    assert len(testcases) == 1
+    assert testcases[0][3]['test'] == 'contains'
+    check_program_run(*testcases[0], tmpdir=str(tmpdir))
+
+
+def test_add_output_test(tmpdir):
+    """Test adding a custom output test with add_output_test."""
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo abc'},
+        'output': {'stdout': {'starts-with-test': 'ab'}},
+    }])
+    with pytest.raises(ValueError, match='Unknown test'):
+        check_program_run(*testcases[0], tmpdir=str(tmpdir))
+    _scripttestlib.add_output_test(
+        'starts-with-test', lambda exp, val: val.startswith(exp))
+    try:
+        check_program_run(*testcases[0], tmpdir=str(tmpdir))
+        testcases = _expand_value_testcases([{
+            'input': {'cmdline': 'echo abc'},
+            'output': {'stdout': {'starts_with_test': 'b'}},
+        }])
+        with pytest.raises(AssertionError):
+            check_program_run(*testcases[0], tmpdir=str(tmpdir))
+    finally:
+        del _scripttestlib._assert_funcs['starts_with_test']
+
+
+def test_add_output_test_exported():
+    """Test that add_output_test is exported from the package."""
+    import scripttestlib
+    assert scripttestlib.add_output_test is _scripttestlib.add_output_test
+
+
+@pytest.mark.parametrize('name', [
+    '==', 'equal', 'matches', 'not-matches', 'not-regex', 'contains',
+    'shell', '', 'a b', None,
+])
+def test_add_output_test_invalid_name(name, monkeypatch):
+    """Test that add_output_test rejects built-in and invalid names."""
+    monkeypatch.setattr(_scripttestlib, '_assert_funcs',
+                        dict(_scripttestlib._assert_funcs))
+    with pytest.raises(ValueError, match='test name|built-in test'):
+        _scripttestlib.add_output_test(name, lambda exp, val: True)
+
+
+def test_add_output_test_replace(tmpdir, monkeypatch):
+    """Test that a test added with add_output_test can be replaced."""
+    monkeypatch.setattr(_scripttestlib, '_assert_funcs',
+                        dict(_scripttestlib._assert_funcs))
+    _scripttestlib.add_output_test('custom-test', lambda exp, val: False)
+    _scripttestlib.add_output_test('custom_test', lambda exp, val: True)
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo a'},
+        'output': {'stdout': {'custom-test': 'a'}},
+    }])
+    for testcase in testcases:
+        check_program_run(*testcase, tmpdir=str(tmpdir))

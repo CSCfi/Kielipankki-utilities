@@ -33,4 +33,5 @@ from ._scripttestlib import (
     expand_testcases,
     dict_deep_update,
     check_program_run,
+    add_output_test,
 )

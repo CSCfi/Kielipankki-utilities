@@ -740,6 +740,9 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                         test_num = 0
                         for test, exp_vals in expected_val.items():
                             # print('test', test, exp_vals)
+                            # "name" is the name of the subtest
+                            if test == 'name':
+                                continue
                             test_num += 1
                             test, *test_opts = test.split()
                             if not isinstance(exp_vals, list):
@@ -882,20 +885,27 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                 # transformation dict within a list) intact
                 return target
             else:
-                # Dict with test names as keys
+                # Dict with test names (possibly followed by options)
+                # as keys, and possibly "name" for the name of the
+                # subtest
                 result = []
                 for test_name, test_vals in target.items():
-                    if test_name in _test_names:
-                        # The value can be a list of values to test
-                        if not isinstance(test_vals, list):
-                            test_vals = [test_vals]
-                        for test_val in test_vals:
-                            result.append(add_new_transform(
-                                {
-                                    'test': test_name,
-                                    'value': test_val,
-                                },
-                                transform_key, transform_items))
+                    if test_name == 'name':
+                        continue
+                    # Raise ValueError for an unknown test name
+                    _canonical_test_name(test_name)
+                    # The value can be a list of values to test
+                    if not isinstance(test_vals, list):
+                        test_vals = [test_vals]
+                    for test_val in test_vals:
+                        new_target = {
+                            'test': test_name,
+                            'value': test_val,
+                        }
+                        if 'name' in target:
+                            new_target['name'] = target['name']
+                        result.append(add_new_transform(
+                            new_target, transform_key, transform_items))
                 return result
         elif isinstance(target, (str, int)):
             # If target is not a dict, convert it to one, with the
@@ -1056,9 +1066,35 @@ def dict_deep_update(a, b):
     return b if b is not None else a
 
 
-def add_output_test(name, test_fn):
-    """Add output test `name` and its binary boolean function `test_fn`."""
-    _output_tests[name] = test_fn
+def add_output_test(name: str, test_fn: Callable[[Any, Any], Any]) -> None:
+    """Add output test `name` with the binary boolean function `test_fn`.
+
+    The test passes if ``test_fn(expected, actual)`` returns a true
+    value. Adding a test with the name of a test added earlier
+    replaces it. Options following the test name in a test case
+    (separated by whitespace) are ignored.
+
+    Args:
+        name: The name of the test, as used in test cases; hyphens and
+            underscores are equivalent
+        test_fn: The test function, taking as arguments the expected
+            and the actual value
+
+    Raises:
+        ValueError: If `name` is empty, contains whitespace or is the
+            name or alias of a built-in test.
+    """
+    if not isinstance(name, str) or not name or len(name.split()) != 1:
+        raise ValueError(f'Invalid test name: {name!r}')
+    canonical_name = name.replace('-', '_')
+    if canonical_name in _builtin_test_names:
+        raise ValueError(
+            f'Test name "{name}" is the name or alias of a built-in test')
+
+    def assert_func(exp: Any, val: Any, item_descr: str, **kwargs) -> None:
+        assert test_fn(exp, val)
+
+    _assert_funcs[canonical_name] = assert_func
 
 
 class ProgramRunner:
@@ -1477,19 +1513,35 @@ _assert_name_map = {
 }
 
 
+def _canonical_test_name(name: str) -> str:
+    """Return the canonical name of test `name`.
+
+    Options following the test name, separated by whitespace, are
+    dropped, hyphens are replaced with underscores and aliases are
+    mapped to the canonical names via `_assert_name_map`.
+
+    Args:
+        name: The test name as specified in a test case
+
+    Returns:
+        The canonical test name, a key in `_assert_funcs`.
+
+    Raises:
+        ValueError: If `name` is not the name of a known test.
+    """
+    parts = name.split() if isinstance(name, str) else []
+    test_name = parts[0].replace('-', '_') if parts else ''
+    test_name = _assert_name_map.get(test_name, test_name)
+    if test_name not in _assert_funcs:
+        raise ValueError(f'Unknown test "{name}"')
+    return test_name
+
+
 def _assert(test_name, expected, actual, item_descr, **kwargs):
     """Call the assertion function corresponding to test_name with the args."""
-    test_name_orig = test_name
-    # Replace hyphens with underscores in the test name. The test name cannot
-    # contain spaces, as space is used to separate options from the test name.
-    test_name = test_name.replace('-', '_')
-    test_name = _assert_name_map.get(test_name, test_name)
     # print('_assert', repr((test_name, expected, actual, item_descr, kwargs)))
-    try:
-        globals()['_assert_' + test_name](expected, actual, item_descr,
-                                          **kwargs)
-    except KeyError:
-        raise ValueError('Unknown test "' + test_name_orig + '"')
+    _assert_funcs[_canonical_test_name(test_name)](
+        expected, actual, item_descr, **kwargs)
 
 
 # Assertion functions: the first argument is the expected and the second the
@@ -1546,11 +1598,28 @@ def _assert_shell(exp, val, item_descr, **kwargs):
         exp, val, tmpdir=kwargs.get('tmpdir'), env=kwargs.get('env'))[2] == 0
 
 
-# Supported test names
-_test_names = set(
-    list(name[len('_assert_'):] for name in dir()
-         if name.startswith('_assert_'))
-    + list(_assert_name_map.keys()))
+# Assertion functions by canonical test name (as returned by
+# _canonical_test_name); add_output_test adds to this
+_assert_funcs: dict[str, Callable[..., None]] = {
+    'equal': _assert_equal,
+    'not_equal': _assert_not_equal,
+    'less': _assert_less,
+    'less_equal': _assert_less_equal,
+    'greater': _assert_greater,
+    'greater_equal': _assert_greater_equal,
+    'in': _assert_in,
+    'not_in': _assert_not_in,
+    'contains': _assert_contains,
+    'not_contains': _assert_not_contains,
+    'regex': _assert_regex,
+    'not_regex': _assert_not_regex,
+    'python': _assert_python,
+    'shell': _assert_shell,
+}
+
+# The canonical names and aliases of the built-in tests, which cannot
+# be used for tests added with add_output_test
+_builtin_test_names = frozenset(_assert_funcs) | frozenset(_assert_name_map)
 
 
 # Value transformation functions
