@@ -633,12 +633,13 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
 
     def get_value(default_val, base_val):
         if default_val:
+            # Make a deep copy of the default value so that overriding
+            # defaults or modifying the result does not update the
+            # defaults themselves (shared by test cases).
             if base_val:
-                # Make a deep copy of the default value so that overriding
-                # defaults does not update the defaults themselves.
                 return dict_deep_update(deepcopy(default_val), base_val)
             else:
-                return default_val
+                return deepcopy(default_val)
         else:
             return base_val
 
@@ -741,8 +742,10 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
             'name', 'args', 'shell', 'transform', 'timeout', 'encoding'}
         expanded = []
         for input_ in inputs:
-            # input_ may be None
+            # input_ may be None (no input or a null item in a list of
+            # inputs) or empty, in which case the default input is used
             if not input_:
+                expanded.append({})
                 continue
             # Keys whose values should be expanded
             expand_keys = [
@@ -1093,7 +1096,10 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                     if default_status:
                         _make_status_mark(default_status)
                     continue
-                if (('input' not in tc and not default_input)
+                # Skip items containing only reusable definitions (or
+                # nothing) and test cases without input or output
+                if (set(tc.keys()) <= {'defs'}
+                        or ('input' not in tc and not default_input)
                         or ('output' not in tc and not default_output)):
                     continue
                 subcases = make_subcases(fname, tc, tcnum,

@@ -612,6 +612,12 @@ is equivalent to
       output:
         stdout: 'test\n'
 
+A test case may also omit `input` or `output` (or have an empty
+value for it), in which case the default value is used as such. A
+`null` item in a list of inputs likewise stands for the default
+input. An item containing only `defs` is not a test case, even if
+default values exist.
+
 Similarly, a default values item overrides the values in a possible
 previous default values. To clear the default values completely, use
 

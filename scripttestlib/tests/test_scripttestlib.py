@@ -4117,3 +4117,52 @@ def test_collect_testcases_sorted(tmpdir):
                                   granularity='value')
     assert ([testcase[0].split(':')[0] for testcase in testcases]
             == [name + '.yaml 1' for name in sorted(names)])
+
+
+@pytest.mark.parametrize('input_, expected_count', [
+    # No input
+    (None, 1),
+    ({}, 1),
+    # A null item in a list of inputs uses the default input as is
+    ([None, {'stdin': 'b\n'}], 2),
+])
+def test_default_input_only(input_, expected_count, tmpdir):
+    """Test that a test case without input uses the default input.
+
+    Such test cases previously generated no tests at all.
+    """
+    testcase = {
+        'name': 'Default input',
+        'output': {'stdout': {'regex': '^[ab]\n$'}},
+    }
+    if input_ is not None:
+        testcase['input'] = input_
+    testcases = _expand_value_testcases([
+        {'defaults': {'input': {'cmdline': 'cat', 'stdin': 'a\n'},
+                      'output': {'returncode': 0}}},
+        # Items with only reusable definitions (or nothing) are not
+        # test cases
+        {'defs': [{'a': 'b'}]},
+        {},
+        testcase,
+    ])
+    assert len(testcases) == expected_count * 2
+    assert testcases[0][1] == {'cmdline': 'cat', 'stdin': 'a\n'}
+    for testcase in testcases:
+        check_program_run(*testcase, tmpdir=str(tmpdir))
+
+
+def test_default_input_not_shared():
+    """Test that test cases do not share the default input dict."""
+    testcases = _expand_value_testcases([
+        {'defaults': {'input': {'cmdline': 'cat', 'envvars': {'A': 'a'}}}},
+        {'output': {'stdout': ''}},
+        {'input': {}, 'output': {'stdout': ''}},
+        {'input': {'stdin': ''}, 'output': {'stdout': ''}},
+    ])
+    assert len(testcases) == 3
+    inputs = [testcase[1] for testcase in testcases]
+    for i, input1 in enumerate(inputs):
+        for input2 in inputs[i + 1:]:
+            assert input1 is not input2
+            assert input1['envvars'] is not input2['envvars']
