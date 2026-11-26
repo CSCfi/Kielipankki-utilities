@@ -369,7 +369,8 @@ test case:
        pass; or
 	5. a dict with `transform` (`transform-expected`) or
        `transform-actual` or both
-       (but with no `value`) for specifying file-specific
+       (but with no `value` and no other keys except `name`) for specifying
+       file-specific
        transformations to be applied to all subsequent tests for the
        file after global but before value-specific transformations;
        this makes sense only when the expected value is a list with
@@ -416,7 +417,10 @@ test case:
     Hyphens and underscores in *name* are equivalent, and the names
     and aliases of the built-in tests cannot be used. Options
     following the name of a custom test in a test case (separated by
-    whitespace) are ignored.
+    whitespace) are ignored. As test names are checked when the test
+    cases are collected, the function must be called before that: in
+    `conftest.py` or in the test module before calling
+    `collect_testcases_by_file` or `collect_testcases`.
 
     For the tests `regex` (`matches`) and `not-regex` (`not-matches`),
     a value for the `flags` parameter to the `re.search` function can

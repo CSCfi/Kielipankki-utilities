@@ -3627,15 +3627,16 @@ def test_dict_of_tests_with_name(tmpdir):
 
 def test_add_output_test(tmpdir):
     """Test adding a custom output test with add_output_test."""
-    testcases = _expand_value_testcases([{
+    testcase = {
         'input': {'cmdline': 'echo abc'},
         'output': {'stdout': {'starts-with-test': 'ab'}},
-    }])
+    }
     with pytest.raises(ValueError, match='Unknown test'):
-        check_program_run(*testcases[0], tmpdir=str(tmpdir))
+        _expand_value_testcases([testcase])
     _scripttestlib.add_output_test(
         'starts-with-test', lambda exp, val: val.startswith(exp))
     try:
+        testcases = _expand_value_testcases([testcase])
         check_program_run(*testcases[0], tmpdir=str(tmpdir))
         testcases = _expand_value_testcases([{
             'input': {'cmdline': 'echo abc'},
@@ -3677,3 +3678,57 @@ def test_add_output_test_replace(tmpdir, monkeypatch):
     }])
     for testcase in testcases:
         check_program_run(*testcase, tmpdir=str(tmpdir))
+
+
+@pytest.mark.parametrize('expected, error', [
+    ({'value': 'b', 'tset': 'contains'}, 'Unrecognized keys.*tset'),
+    ({'value': 'b', 'test': 'contain'}, 'Unknown test "contain"'),
+    ({'regex': 'x', 'transform-actual': {'append': 'x'}},
+     'Expected value transformations .* mixed with other keys: regex'),
+    ({'regx': 'x'}, 'Unknown test "regx"'),
+    ({'regex': 'x', 'name': 'subtest', 'contain': 'x'},
+     'Unknown test "contain"'),
+])
+def test_invalid_expected_value_dict(expected, error):
+    """Test that invalid expected value dicts raise ValueError.
+
+    The error message should contain the file name, the number and
+    name of the test case.
+    """
+    with pytest.raises(ValueError,
+                       match=r'^scripttest_x\.yaml: test case 2 \(Test\): '
+                       + error):
+        _expand_value_testcases(
+            [
+                {'defaults': {'output': {'returncode': 0}}},
+                {
+                    'name': 'Test',
+                    'input': {'cmdline': 'echo abc'},
+                    'output': {'stdout': ['abc\n', expected]},
+                },
+            ],
+            fname='scripttest_x.yaml')
+
+
+def test_transforms_dict_with_name(tmpdir):
+    """Test that a file-specific transformation dict may have "name"."""
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo a'},
+        'output': {'stdout': [
+            {'name': 'append b', 'transform-actual': {'append': 'b'}},
+            'a\nb',
+        ]},
+    }])
+    assert len(testcases) == 1
+    for testcase in testcases:
+        check_program_run(*testcase, tmpdir=str(tmpdir))
+
+
+def test_expansion_error_context():
+    """Test the context added to an error message from expansion."""
+    with pytest.raises(ValueError,
+                       match=r'^f\.yaml: test case 1: Unrecognized key'):
+        _expand_value_testcases([{'inptu': {}}], fname='f.yaml')
+    with pytest.raises(ValueError,
+                       match=r'^f\.yaml: test case 2: .*not a dict'):
+        _expand_value_testcases([{'defaults': {}}, 'x'], fname='f.yaml')

@@ -708,6 +708,7 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                     num=(' ' + str(expected_val_num + 1)
                          if expected_val_count > 1 else ''))
                 if isinstance(expected_val, dict):
+                    _check_expected_value_dict(expected_val)
                     exp_trans = _get_expected_transforms(expected_val)
                     act_trans = expected_val.get('transform-actual', [])
                     if 'value' in expected_val:
@@ -932,47 +933,56 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         default_output = {}
         default_status = None
         for tcnum, tc in enumerate(testcases_dictlist):
-            _check_testcase_keys(tc)
-            if 'defaults' in tc:
-                # New defaults override (are merged to) possibly existing
-                # defaults
-                # print('Defaults:', tc['defaults'])
-                defaults = tc['defaults']
-                _check_testcase_keys(defaults, 'defaults')
-                # If defaults is empty, clear both input and output; without
-                # this, get for them would return None, so dict_deep_update
-                # would not update the values.
-                if defaults == {}:
-                    defaults = {'input': {}, 'output': {}}
-                    # print('Clear defaults')
-                # print(default_input, end=' -> ')
-                default_input = dict_deep_update(
-                    default_input, defaults.get('input'))
-                # print(default_input)
-                # print(default_output, end=' -> ')
-                default_output = dict_deep_update(
-                    deepcopy(default_output), get_output_value(defaults))
-                # print(default_output)
-                default_status = defaults.get('status')
-                continue
-            if (('input' not in tc and not default_input)
-                    or ('output' not in tc and not default_output)):
-                continue
-            subcases = make_subcases(fname, tc, tcnum,
-                                     default_input, default_output)
-            status_value = tc.get('status') or default_status
-            if status_value:
-                status, _, reason = status_value.partition(':')
-                reason = reason.strip() or None
-                if status == 'skipif':
-                    mark = pytest.mark.skipif(reason)
-                elif status in ('skip', 'xfail'):
-                    mark = getattr(pytest.mark, status)(reason=reason)
-                for subcase in subcases:
-                    testcases.append(pytest.param(*subcase, marks=mark))
-            else:
-                for subcase in subcases:
-                    testcases.append(subcase)
+            try:
+                if not isinstance(tc, dict):
+                    raise ValueError('Test case is not a dict')
+                _check_testcase_keys(tc)
+                if 'defaults' in tc:
+                    # New defaults override (are merged to) possibly existing
+                    # defaults
+                    # print('Defaults:', tc['defaults'])
+                    defaults = tc['defaults']
+                    _check_testcase_keys(defaults, 'defaults')
+                    # If defaults is empty, clear both input and output; without
+                    # this, get for them would return None, so dict_deep_update
+                    # would not update the values.
+                    if defaults == {}:
+                        defaults = {'input': {}, 'output': {}}
+                        # print('Clear defaults')
+                    # print(default_input, end=' -> ')
+                    default_input = dict_deep_update(
+                        default_input, defaults.get('input'))
+                    # print(default_input)
+                    # print(default_output, end=' -> ')
+                    default_output = dict_deep_update(
+                        deepcopy(default_output), get_output_value(defaults))
+                    # print(default_output)
+                    default_status = defaults.get('status')
+                    continue
+                if (('input' not in tc and not default_input)
+                        or ('output' not in tc and not default_output)):
+                    continue
+                subcases = make_subcases(fname, tc, tcnum,
+                                         default_input, default_output)
+                status_value = tc.get('status') or default_status
+                if status_value:
+                    status, _, reason = status_value.partition(':')
+                    reason = reason.strip() or None
+                    if status == 'skipif':
+                        mark = pytest.mark.skipif(reason)
+                    elif status in ('skip', 'xfail'):
+                        mark = getattr(pytest.mark, status)(reason=reason)
+                    for subcase in subcases:
+                        testcases.append(pytest.param(*subcase, marks=mark))
+                else:
+                    for subcase in subcases:
+                        testcases.append(subcase)
+            except ValueError as e:
+                tcname = tc.get('name') if isinstance(tc, dict) else None
+                raise ValueError(
+                    f'{fname}: test case {tcnum + 1}'
+                    + (f' ({tcname})' if tcname else '') + f': {e}'
+                ) from e
     # print(len(testcases))
     return testcases
 
@@ -994,6 +1004,56 @@ def _convert_files_dict(d, type_):
 
 # The keys for transformations in output and expected values
 _transform_keys = ('transform', 'transform-expected', 'transform-actual')
+
+
+# The keys allowed in an expected value dict with key "value"
+_expected_value_keys = {
+    'value',
+    'test',
+    'name',
+    'reflags',
+    *_transform_keys,
+}
+
+
+def _check_expected_value_dict(value: dict[str, Any]) -> None:
+    """Check the keys of the expected value dict `value`.
+
+    `value` is one of the following:
+
+    1. a dict with the key ``value``, which may also have the keys in
+       `_expected_value_keys`, in which the value of ``test`` must be
+       a known test name;
+    2. a dict without ``value`` with transformations: only the keys in
+       `_transform_keys` and ``name`` are allowed; or
+    3. a dict of tests: each key except ``name`` must be a known test
+       name (possibly followed by options).
+
+    Args:
+        value: The expected value dict to check
+
+    Raises:
+        ValueError: If `value` contains a key that is not allowed or an
+            unknown test name.
+    """
+    keys = set(value.keys())
+    if 'value' in value:
+        unknown = keys - _expected_value_keys
+        if unknown:
+            raise ValueError(
+                'Unrecognized keys in an expected value with "value": '
+                + ', '.join(sorted(unknown)))
+        if 'test' in value:
+            _canonical_test_name(value['test'])
+    elif keys & set(_transform_keys):
+        unknown = keys - set(_transform_keys) - {'name'}
+        if unknown:
+            raise ValueError(
+                'Expected value transformations without "value" mixed with'
+                ' other keys: ' + ', '.join(sorted(unknown)))
+    else:
+        for key in keys - {'name'}:
+            _canonical_test_name(key)
 
 
 def _get_expected_transforms(d: dict[str, Any]) -> list[Any]:
@@ -1070,7 +1130,9 @@ def add_output_test(name: str, test_fn: Callable[[Any, Any], Any]) -> None:
     """Add output test `name` with the binary boolean function `test_fn`.
 
     The test passes if ``test_fn(expected, actual)`` returns a true
-    value. Adding a test with the name of a test added earlier
+    value. The test must be added before collecting the test cases
+    using it, as test names are checked when the test cases are
+    expanded. Adding a test with the name of a test added earlier
     replaces it. Options following the test name in a test case
     (separated by whitespace) are ignored.
 
