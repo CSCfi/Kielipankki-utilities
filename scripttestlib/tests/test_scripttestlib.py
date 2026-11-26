@@ -3883,3 +3883,31 @@ def test_program_run_cache_progpath(tmpdir):
             {'value': dirname + '\n', 'test': '=='},
             tmpdir=str(tmpdir),
             progpath=os.path.join(tmpdir, dirname) + ':{PATH}')
+
+
+def test_envvars(tmpdir, monkeypatch):
+    """Test environment variable values in envvars.
+
+    Backslashes in values should not be interpreted, the input should
+    not be modified and non-string values should be converted to
+    strings.
+    """
+    monkeypatch.setenv('SCRIPTTEST_X', r'a\1b')
+    monkeypatch.setenv('SCRIPTTEST_Y', r'y\g<0>')
+    input_ = {
+        'cmdline': ('printenv SCRIPTTEST_X SCRIPTTEST_Y SCRIPTTEST_N'
+                    ' SCRIPTTEST_D'),
+        'envvars': {
+            'SCRIPTTEST_X': '$SCRIPTTEST_X:c',
+            'SCRIPTTEST_Y': 'z${SCRIPTTEST_Y}',
+            'SCRIPTTEST_N': 5,
+            'SCRIPTTEST_D': '$$SCRIPTTEST_X:$SCRIPTTEST_X',
+        },
+    }
+    input_orig = deepcopy(input_)
+    check_program_run(
+        'envvars', input_, 'stdout',
+        {'value': 'a\\1b:c\nzy\\g<0>\n5\n$SCRIPTTEST_X:a\\1b:c\n',
+         'test': '=='},
+        tmpdir=str(tmpdir))
+    assert input_ == input_orig

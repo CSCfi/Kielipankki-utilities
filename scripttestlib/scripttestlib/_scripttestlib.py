@@ -1389,11 +1389,20 @@ class ProgramRunner:
             return env
 
         def update_env(env, new_vars):
-            # Replace self-references with values from the original environment
+            # Work on a copy of new_vars, so that the test input is not
+            # modified; convert the values to strings (for example,
+            # integers in YAML), None to an empty string
+            new_vars = {var: '' if value is None else str(value)
+                        for var, value in new_vars.items()}
+            # Replace self-references with values from the original
+            # environment; the replacement is a function, so that
+            # backslashes in the value are not interpreted
             for var, value in new_vars.items():
+                orig_value = env.get(var, '')
+                var_re = re.escape(var)
                 new_vars[var] = re.sub(
-                    r'(?<!\$)\$(?:' + var + r'\b|\{' + var + r'\})',
-                    env.get(var, ''),
+                    r'(?<!\$)\$(?:' + var_re + r'\b|\{' + var_re + r'\})',
+                    lambda _mo, orig=orig_value: orig,
                     value)
             env.update(new_vars)
             # Replace other references with values taking into account the new
