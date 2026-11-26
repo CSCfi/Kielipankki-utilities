@@ -334,7 +334,9 @@ test case:
     -   `transform` (or `transform-expected`): transformations to be
         applied to all
         expected output values (except `returncode`) before testing;
-        the same options are supported as for `input: transform`
+        the same options are supported as for `input: transform`. If
+        both `transform` and `transform-expected` are specified, both
+        are applied, those of `transform` first.
     -   `transform-actual`: transformations to be applied to all
         actual output values (except `returncode`) before testing;
         the same options are supported as for `input: transform`
@@ -354,7 +356,9 @@ test case:
            match tests
        -   `transform` (or `transform-expected`): transformations of
            the expected value
-           (same options as for input transformations above)
+           (same options as for input transformations above); if
+           both are specified, both are applied, those of `transform`
+           first
        -   `transform-actual`: transformations of the actual value
            (same options as for input transformations above)
     3. a dict with test names (see below) as keys and expected values

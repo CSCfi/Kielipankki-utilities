@@ -2998,6 +2998,49 @@ _testcase_files_content = [
                  'stdout': '',
              },
          },
+         {
+             'name': 'Test: both transform and transform-expected in value',
+             'input': {
+                 'cmdline': 'echo ab',
+             },
+             'output': {
+                 'stdout': {
+                     'value': 'a',
+                     'transform': {'append': 'b'},
+                     'transform-expected': {'append': '\n'},
+                 },
+             },
+         },
+         {
+             'name': 'Test: both transform and transform-expected in output',
+             'input': {
+                 'cmdline': 'echo ab',
+             },
+             'output': {
+                 'transform': {'append': 'b'},
+                 'transform-expected': {'append': '\n'},
+                 'stdout': 'a',
+             },
+         },
+         {
+             'name': ('Test: grouped output transforms with value-specific'
+                      ' transform-expected'),
+             'input': {
+                 'cmdline': 'echo a',
+             },
+             'output': {
+                 'stdout': {
+                     'value': 'a',
+                     'transform-expected': {'append': '\n'},
+                 },
+             },
+             'transform': [
+                 {
+                     'output': {'stdout': {'append': 'X'}},
+                     'output-actual': {'stdout': {'append': 'X'}},
+                 },
+             ],
+         },
      ]),
 ]
 
@@ -3494,3 +3537,41 @@ def test_make_parametrized_test_functions_duplicate_names():
                 'test_a_b_yaml_4': 'T2',
                 'test_a_b_yaml_2': 'T3',
             }
+
+
+def _expand_value_testcases(
+        testcases: list[dict[str, Any]],
+        fname: str = 'fname',
+) -> list[Any]:
+    """Expand `testcases` of file `fname` at granularity ``value``.
+
+    Args:
+        testcases: Test case dicts
+        fname: The name of the test case file
+
+    Returns:
+        A list of test case tuples (or `pytest.param` objects) as
+        returned by `expand_testcases`.
+    """
+    return expand_testcases([(fname, testcases)], granularity='value')
+
+
+@pytest.mark.parametrize('expected', [
+    {'value': 'a', 'transform-expected': {'append': '\n'}},
+    'a\n',
+])
+def test_grouped_output_transform_not_dropped(expected, tmpdir):
+    """Test that a grouped output transformation is always applied.
+
+    The grouped transformation must be applied also when the expected
+    value has a value-specific ``transform-expected``.
+    """
+    testcases = _expand_value_testcases([{
+        'name': 'Grouped output transformation',
+        'input': {'cmdline': 'echo a'},
+        'output': {'stdout': expected},
+        'transform': [{'output': {'stdout': {'append': 'X'}}}],
+    }])
+    assert len(testcases) == 1
+    with pytest.raises(AssertionError):
+        check_program_run(*testcases[0], tmpdir=str(tmpdir))

@@ -694,9 +694,7 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                 expected_vals = [expected_vals]
             # Reset the values for each file if file-specific transformations
             # had been appended
-            expected_trans = add_transforms(
-                [], (output.get('transform-expected')
-                     or output.get('transform', [])))
+            expected_trans = _get_expected_transforms(output)
             actual_trans = add_transforms(
                 [], output.get('transform-actual', []))
             # print('trans', expected_trans, actual_trans)
@@ -710,8 +708,7 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                     num=(' ' + str(expected_val_num + 1)
                          if expected_val_count > 1 else ''))
                 if isinstance(expected_val, dict):
-                    exp_trans = (expected_val.get('transform-expected')
-                                 or expected_val.get('transform', []))
+                    exp_trans = _get_expected_transforms(expected_val)
                     act_trans = expected_val.get('transform-actual', [])
                     if 'value' in expected_val:
                         test = expected_val.get('test', '==')
@@ -833,13 +830,13 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                 result.append(transform_top)
                 continue
             # target_top is "input" or "output"
-            target_top, sep, kind = transform_top_name.partition('-')
+            target_top, _, kind = transform_top_name.partition('-')
             # "output" == "output-expected"
-            if target_top == output and kind == '':
+            if target_top == 'output' and kind == '':
                 kind = 'expected'
             # The key for these transformations in input_ or output:
             # "transform", "transform-expected" or "transform-actual"
-            transform_key = f'transform{sep}{kind}'
+            transform_key = 'transform' + (f'-{kind}' if kind else '')
             # Convert files: {FILE: ...} to file:FILE
             _convert_files_dict(transform_top,
                                 'transform:' + transform_top_name)
@@ -872,10 +869,15 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                     for subtarget in target]
         elif isinstance(target, dict):
             if 'value' in target:
-                target.setdefault(transform_key, [])
-                if isinstance(target[transform_key], dict):
-                    target[transform_key] = [target[transform_key]]
-            elif 'transform-expected' in target or 'transform-actual' in target:
+                # Make the existing transformations (if any) a list,
+                # to which to append
+                transforms = target.get(transform_key)
+                if transforms is None:
+                    transforms = []
+                elif not isinstance(transforms, list):
+                    transforms = [transforms]
+                target[transform_key] = transforms
+            elif any(key in target for key in _transform_keys):
                 # Return test-specific transformations (a
                 # transformation dict within a list) intact
                 return target
@@ -978,6 +980,39 @@ def _convert_files_dict(d, type_):
                          fname=fname, type=type_))
             d['file:' + fname] = value
         del d['files']
+
+
+# The keys for transformations in output and expected values
+_transform_keys = ('transform', 'transform-expected', 'transform-actual')
+
+
+def _get_expected_transforms(d: dict[str, Any]) -> list[Any]:
+    """Return the transformations of expected values in `d` as a list.
+
+    Concatenate the transformations in the values of the keys
+    ``transform`` and ``transform-expected`` (in this order) of `d`,
+    so that both may be specified. A key that is absent or has the
+    value `None` is skipped.
+
+    Args:
+        d: An output dict or an expected value dict
+
+    Returns:
+        A list of transformations: a dict value is converted to a list
+        of single-item dicts, and a scalar to a single-item list.
+    """
+    result = []
+    for key in ('transform', 'transform-expected'):
+        transforms = d.get(key)
+        if transforms is None:
+            continue
+        if isinstance(transforms, dict):
+            result.extend({key: val} for key, val in transforms.items())
+        elif isinstance(transforms, list):
+            result.extend(transforms)
+        else:
+            result.append(transforms)
+    return result
 
 
 def _get_key_opts(key, value_dict):
@@ -1344,8 +1379,7 @@ def _check_output(name, output, outputitem, expected):
     tmpdir = output.tmpdir
     env = output.env
     exp_val = _transform_value(_get_expected_value(expected, tmpdir, env),
-                               (expected.get('transform-expected')
-                                or expected.get('transform')),
+                               _get_expected_transforms(expected),
                                tmpdir, env)
     act_val = _transform_value(
         actual, expected.get('transform-actual'), tmpdir, env)
