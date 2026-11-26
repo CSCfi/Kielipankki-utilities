@@ -958,6 +958,11 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                         deepcopy(default_output), get_output_value(defaults))
                     # print(default_output)
                     default_status = defaults.get('status')
+                    # Check the status here, so that an invalid status
+                    # is reported for the defaults item, also if no test
+                    # case follows
+                    if default_status:
+                        _make_status_mark(default_status)
                     continue
                 if (('input' not in tc and not default_input)
                         or ('output' not in tc and not default_output)):
@@ -966,12 +971,7 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                                          default_input, default_output)
                 status_value = tc.get('status') or default_status
                 if status_value:
-                    status, _, reason = status_value.partition(':')
-                    reason = reason.strip() or None
-                    if status == 'skipif':
-                        mark = pytest.mark.skipif(reason)
-                    elif status in ('skip', 'xfail'):
-                        mark = getattr(pytest.mark, status)(reason=reason)
+                    mark = _make_status_mark(status_value)
                     for subcase in subcases:
                         testcases.append(pytest.param(*subcase, marks=mark))
                 else:
@@ -985,6 +985,37 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                 ) from e
     # print(len(testcases))
     return testcases
+
+
+def _make_status_mark(status_value: str) -> pytest.MarkDecorator:
+    """Return a pytest mark for test case status `status_value`.
+
+    Args:
+        status_value: The value of ``status`` in a test case: ``skip``
+            or ``xfail``, optionally followed by a colon and a reason,
+            or ``skipif`` followed by a colon and a condition
+
+    Returns:
+        The pytest mark (``skip``, ``xfail`` or ``skipif``) corresponding to
+        `status_value`.
+
+    Raises:
+        ValueError: If the status is not one of the above or if
+            ``skipif`` has no condition.
+    """
+    status, _, reason = str(status_value).partition(':')
+    status = status.strip()
+    reason = reason.strip() or None
+    if status == 'skipif':
+        if not reason:
+            raise ValueError('Missing condition for test status "skipif"')
+        return pytest.mark.skipif(reason)
+    elif status in ('skip', 'xfail'):
+        return getattr(pytest.mark, status)(reason=reason)
+    raise ValueError(
+        f'Unknown test status "{status_value}": expected "skip", "xfail"'
+        ' or "skipif", optionally followed by a colon and a reason (for'
+        ' "skipif", a condition)')
 
 
 def _convert_files_dict(d, type_):

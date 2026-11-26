@@ -519,7 +519,8 @@ test case:
     - `xfail`: the test is expected to fail.
 
 	The values `skip` and `xfail` may optionally be followed by a
-    colon and a reason (text) for the expected failure.
+    colon and a reason (text) for the expected failure. Other values
+    are errors.
 
 ### Default values
 

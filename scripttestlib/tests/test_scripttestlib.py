@@ -3732,3 +3732,51 @@ def test_expansion_error_context():
     with pytest.raises(ValueError,
                        match=r'^f\.yaml: test case 2: .*not a dict'):
         _expand_value_testcases([{'defaults': {}}, 'x'], fname='f.yaml')
+
+
+@pytest.mark.parametrize('status, error', [
+    ('xfial', 'Unknown test status "xfial"'),
+    ('skipif', 'Missing condition'),
+    ('skipif:  ', 'Missing condition'),
+    ('fail: reason', 'Unknown test status "fail: reason"'),
+])
+def test_invalid_status(status, error):
+    """Test that an invalid test status raises ValueError."""
+    testcase = {
+        'name': 'Test',
+        'input': {'cmdline': 'echo abc'},
+        'output': {'stdout': 'abc\n'},
+    }
+    with pytest.raises(ValueError,
+                       match=r'^f: test case 1 \(Test\): ' + error):
+        _expand_value_testcases([{**testcase, 'status': status}],
+                                fname='f')
+    # The mark of the preceding test case is not used
+    with pytest.raises(ValueError,
+                       match=r'^f: test case 2 \(Test\): ' + error):
+        _expand_value_testcases([{**testcase, 'status': 'xfail'},
+                                 {**testcase, 'status': status}],
+                                fname='f')
+    # Invalid default status
+    with pytest.raises(ValueError, match=r'^f: test case 1: ' + error):
+        _expand_value_testcases([{'defaults': {'status': status}}],
+                                fname='f')
+
+
+@pytest.mark.parametrize('status, markname, reason', [
+    ('skip', 'skip', None),
+    (' xfail : Reason ', 'xfail', 'Reason'),
+    ('skipif: sys.version_info > (2, 0)', 'skipif', None),
+])
+def test_valid_status(status, markname, reason):
+    """Test valid test status values."""
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo abc'},
+        'output': {'stdout': 'abc\n'},
+        'status': status,
+    }])
+    assert len(testcases) == 1
+    mark = testcases[0].marks[0]
+    assert mark.name == markname
+    if reason:
+        assert mark.kwargs['reason'] == reason
