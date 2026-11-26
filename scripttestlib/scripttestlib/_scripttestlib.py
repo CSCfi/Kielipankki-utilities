@@ -306,7 +306,8 @@ def _load_testcases_from_files(
     Returns:
         A list of (filename, test case dicts) tuples, with filename
         relative to `basedir`, in the order of `filespecs` and within
-        each in the (arbitrary) order of `glob.iglob`.
+        each in sorted order (so that the order does not depend on the
+        file system).
     """
     if not filespecs:
         filespecs = _testcase_filespecs_default
@@ -324,7 +325,7 @@ def _load_testcases_from_files(
     importlib.invalidate_caches()
     for filespec in filespecs:
         filespec = os.path.join(basedir, filespec)
-        for fname in glob.iglob(filespec):
+        for fname in sorted(glob.iglob(filespec)):
             fname_rel = os.path.relpath(fname, basedir)
             # print(basedir, filespec, fname, fname_rel)
             if fname.endswith('.py'):

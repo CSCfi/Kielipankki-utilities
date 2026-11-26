@@ -4104,3 +4104,16 @@ def test_encoding_unknown(encoding, error):
             'input': {'cmdline': 'echo', 'encoding': encoding},
             'output': {'returncode': 0},
         }])
+
+
+def test_collect_testcases_sorted(tmpdir):
+    """Test that test case files are collected in sorted order."""
+    names = ['scripttest_' + c for c in 'fedcba']
+    for name in names:
+        _write_testcase_yaml(
+            os.path.join(tmpdir, name + '.yaml'), name,
+            {'cmdline': 'echo'}, {'returncode': 0})
+    testcases = collect_testcases('scripttest_*.yaml', basedir=str(tmpdir),
+                                  granularity='value')
+    assert ([testcase[0].split(':')[0] for testcase in testcases]
+            == [name + '.yaml 1' for name in sorted(names)])
