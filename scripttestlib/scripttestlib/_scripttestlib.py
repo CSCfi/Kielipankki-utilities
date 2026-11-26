@@ -1413,15 +1413,12 @@ class ProgramRunner:
         `timed_out` set to a message (the result is cached as well).
         """
 
-        def get_prog_args(input_):
+        def get_prog_args(input_, ctx):
             shell = input_.get('shell', False)
             if 'cmdline' in input_:
-                # Complete command line
-                cmdline = _make_value(
-                    input_['cmdline'], 'transform',
-                    _RunContext(tmpdir=None, env=None,
-                                encoding=_default_encoding,
-                                timeout=_get_timeout()))
+                # Complete command line; shell transformations and
+                # values are run in tmpdir with env
+                cmdline = _make_value(input_['cmdline'], 'transform', ctx)
                 if not cmdline:
                     raise ValueError('Empty cmdline in test "' + name + '"')
                 if shell:
@@ -1519,12 +1516,12 @@ class ProgramRunner:
             return cls._output
         cls._input = (deepcopy(input_), progpath)
         # print(input_, expected)
-        prog, args, shell = get_prog_args(input_)
         timeout = input_.get('timeout')
         ctx = _RunContext(
             tmpdir=tmpdir, env=make_env(input_),
             encoding=input_.get('encoding', _default_encoding),
             timeout=_get_timeout() if timeout is None else timeout)
+        prog, args, shell = get_prog_args(input_, ctx)
         stdin = create_files(input_, ctx)
         # Run the command
         # print('running', args)

@@ -4166,3 +4166,35 @@ def test_default_input_not_shared():
         for input2 in inputs[i + 1:]:
             assert input1 is not input2
             assert input1['envvars'] is not input2['envvars']
+
+
+def test_cmdline_shell_tmpdir_env(tmpdir):
+    """Test that shell transformations of cmdline get tmpdir and envvars.
+
+    The shell transformations and shell values of cmdline should run in
+    the temporary directory and with the environment variables in
+    "envvars".
+    """
+    testcases = _expand_value_testcases([{
+        'input': [
+            {
+                'cmdline': {
+                    'value': 'echo',
+                    'transform': {'shell': 'cat; echo " $SCRIPTTEST_V"; pwd'},
+                },
+                'envvars': {'SCRIPTTEST_V': 'v'},
+            },
+            {
+                'cmdline': {
+                    'value': {'shell': 'echo "echo $SCRIPTTEST_V"; pwd'},
+                },
+                'envvars': {'SCRIPTTEST_V': 'v'},
+            },
+        ],
+        'output': {
+            'stdout': {'value': {'shell': 'echo "v $(pwd)"'}},
+        },
+    }])
+    assert len(testcases) == 2
+    for testcase in testcases:
+        check_program_run(*testcase, tmpdir=str(tmpdir))
