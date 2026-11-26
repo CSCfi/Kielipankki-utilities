@@ -534,6 +534,33 @@ test case:
     colon and a reason (text) for the expected failure. Other values
     are errors.
 
+### Encoding and line breaks
+
+Standard input, standard output, standard error and input and output
+files are encoded in UTF-8. Line breaks are not translated, so CR LF
+line breaks are kept as they are.
+
+YAML normalizes line breaks in block scalars (`|` and `>`) and in
+multi-line flow scalars to LF, so a CR has to be written as the escape
+`\r` in a double-quoted string or added with a transformation, for
+example:
+
+```yaml
+- name: 'CR LF'
+  input:
+    cmdline: cat in.txt
+    file:in.txt: "a\r\nb\r\n"
+  output:
+    stdout:
+      value: |
+        a
+        b
+      transform:
+        replace:
+          str: "\n"
+          with: "\r\n"
+```
+
 ### Default values
 
 The sequence of test cases may also contain items specifying default

@@ -3045,6 +3045,43 @@ _testcase_files_content = [
                  },
              ],
          },
+         {
+             'name': 'Test: CR LF in stdin to stdout',
+             'input': {
+                 'cmdline': 'cat',
+                 'stdin': 'a\r\nb\r\n',
+             },
+             'output': {
+                 'stdout': 'a\r\nb\r\n',
+             },
+         },
+         {
+             'name': 'Test: CR LF in input file to stdout',
+             'input': {
+                 'cmdline': 'cat in.txt',
+                 'file:in.txt': 'a\r\nb\r\nc\rd\n',
+             },
+             'output': {
+                 'stdout': 'a\r\nb\r\nc\rd\n',
+             },
+         },
+         {
+             'name': 'Test: CR LF in output file',
+             'input': {
+                 'cmdline': ("printf 'a\\r\\nb\\r\\nc\\rd\\n' > out.txt;"
+                             " cat out.txt"),
+                 'shell': True,
+             },
+             'output': {
+                 'file:out.txt': [
+                     'a\r\nb\r\nc\rd\n',
+                     {'!=': 'a\nb\nc\nd\n'},
+                 ],
+                 'stdout': {
+                     'value': {'file': 'out.txt'},
+                 },
+             },
+         },
      ]),
 ]
 

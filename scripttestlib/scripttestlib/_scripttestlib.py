@@ -305,7 +305,7 @@ def _load_testcases_from_files(
                     (fname_rel,
                      _import_module_from_file(modulename, fname).testcases))
             elif fname.endswith(('.yaml', '.yml')):
-                with open(fname, 'r') as yf:
+                with open(fname, 'r', encoding='utf-8') as yf:
                     testcases_list.append(
                         (fname_rel, [item for items in yaml.safe_load_all(yf)
                                      for item in items]))
@@ -1434,7 +1434,9 @@ class ProgramRunner:
                                         tmpdir, env)
                     # print('create_files 1', key, value)
                     if value is not None:
-                        with open(os.path.join(tmpdir, fname), 'w') as f:
+                        # No newline translation, so that CRLF is kept
+                        with open(os.path.join(tmpdir, fname), 'w',
+                                  encoding='utf-8', newline='') as f:
                             f.write(value)
             return stdin
 
@@ -1526,11 +1528,16 @@ def check_program_run(name, input_, outputitem, expected, tmpdir,
 
 
 def _get_file_content(fname, dir_):
-    """Return the content of file `fname` in directory `dir_`."""
+    """Return the content of file `fname` in directory `dir_`.
+
+    The file is read as UTF-8 without newline translation, so that
+    CR LF line breaks are kept. Return `None` if the file does not
+    exist.
+    """
     fname = os.path.join(dir_, fname)
     if not os.path.isfile(fname):
         return None
-    with open(fname, 'r') as f:
+    with open(fname, 'r', encoding='utf-8', newline='') as f:
         value = f.read()
     return value
 

@@ -30,3 +30,36 @@
   output:
     stdout: *empty
     stderr: *empty
+
+
+# CR LF line breaks: YAML normalizes line breaks in block scalars to
+# LF, so CR has to be written with escapes in a double-quoted string or
+# added with a transformation.
+
+- name: 'scripttestlib: CR LF with escapes in double-quoted strings in YAML'
+  input:
+    cmdline: cat in.txt
+    file:in.txt: "a\r\nb\r\n"
+  output:
+    stdout: "a\r\nb\r\n"
+
+- name: 'scripttestlib: CR LF with a transformation of a block scalar in YAML'
+  input:
+    cmdline: cat in.txt
+    file:in.txt:
+      value: |
+        a
+        b
+      transform:
+        replace:
+          str: "\n"
+          with: "\r\n"
+  output:
+    stdout:
+      value: |
+        a
+        b
+      transform:
+        replace:
+          str: "\n"
+          with: "\r\n"
