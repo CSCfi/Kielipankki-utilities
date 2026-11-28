@@ -1284,9 +1284,12 @@ def _get_key_opts(key, value_dict):
 def dict_deep_update(a, b):
     """Recursively update dict `a` from dict `b`.
 
-    In cases of conflict, values in `b` override those in `a`, except
-    that `None` in `b` does not override a value in `a`.
-    Returns updated `a`.
+    In cases of conflict, values in `b` override those in `a`, also if
+    the value in `b` is `None`; values that are dicts in both are
+    updated recursively. Returns updated `a`.
+    If `b` is `None`, returns `a` intact. If `a` is not a dict or `b`
+    is not a non-empty dict, returns `b`: in particular, an empty dict
+    `b` replaces `a`.
     Note that contents are not copied deeply, so the result typically
     contains references to parts of `b`. This needs to be kept in mind
     if modifying the result.
