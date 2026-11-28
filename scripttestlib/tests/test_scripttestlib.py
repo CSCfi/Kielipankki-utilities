@@ -4374,6 +4374,31 @@ def test_input_shell_timeout_cached(tmpdir):
         assert f.read() == 'x\n'
 
 
+@pytest.mark.parametrize('testcase', [
+    {'input': {'cmdline': 'echo', 'file:/tmp/x': ''},
+     'output': {'stdout': '\n'}},
+    {'input': {'cmdline': 'echo', 'files': {'a/../../x': ''}},
+     'output': {'stdout': '\n'}},
+    {'input': {'cmdline': 'echo'}, 'output': {'file:../x': None}},
+    {'input': {'cmdline': 'echo'}, 'output': {'stdout': '\n'},
+     'transform': [{'input': {'file:../x': {'append': 'x'}}}]},
+])
+def test_invalid_file_name(testcase):
+    """Test that file names outside the temporary directory are rejected."""
+    with pytest.raises(ValueError, match='Invalid file name'):
+        _expand_value_testcases([testcase])
+
+
+def test_invalid_file_name_value(tmpdir):
+    """Test that a file value outside the temporary directory is rejected."""
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo'},
+        'output': {'stdout': {'value': {'file': '../x'}}},
+    }])
+    with pytest.raises(ValueError, match='Invalid file name'):
+        _check_testcases(testcases, tmpdir)
+
+
 def _process_exists(pid: int) -> bool:
     """Return `True` if process `pid` exists and is not a zombie."""
     try:

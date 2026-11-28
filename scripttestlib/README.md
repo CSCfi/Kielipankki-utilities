@@ -221,7 +221,9 @@ test case:
         above).
     -   `stdin`: the content of standard input (`str` or `dict`; see below)
     -   `file:FNAME`: the content of input file FNAME (`str` or
-        `dict`; see below)
+        `dict`; see below). FNAME is relative to the temporary
+        directory in which the test is run; it may contain directories
+        but no `..` components.
     -   `files`: a dict of input files with file names as keys and
         values as for `file:FNAME`. Both `files` and `file:FNAME` can
         be used, but each file must be specified only once.
@@ -357,7 +359,7 @@ test case:
     -   `stderr`: the content of standard error (`str`, `dict` or
         `list`; see below)
     -   `file:FNAME`: the content of file FNAME (`str`, `dict` or
-        `list`; see below)
+        `list`; see below); FNAME as for input files
     -   `files`: a dict of output files with file names as keys and
         values as for `file:FNAME`. Both `files` and `file:FNAME` can
         be used, but each file must be specified only once.
@@ -476,7 +478,7 @@ test case:
 
     -   `file`: the content of the file *val* in the temporary
         directory containing the input and output files (`None` if the
-        file *val* does not exist).
+        file *val* does not exist); *val* as FNAME for input files.
     -   `python`: the value returned by the Python 3 function whose
         body is *val*; the function has no arguments.
     -   `shell`: the standard output produced by the shell command
