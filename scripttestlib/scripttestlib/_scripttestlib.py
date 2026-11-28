@@ -1373,21 +1373,18 @@ class ProgramRunner:
         Class wrapping the output of a program run
         """
 
-        def __init__(self, val, ctx: _RunContext,
-                     timed_out: str | None = None) -> None:
+        def __init__(self, val, ctx: _RunContext) -> None:
             """Initialize with the dict `val` and run context `ctx`.
 
             Output files are read from ``ctx.tmpdir`` in
             ``ctx.encoding``; `ctx` is also used for shell commands in
-            tests. If the program run timed out, `timed_out` is a
-            message describing it; otherwise `None`.
+            tests.
             """
             super().__init__()
             if isinstance(val, dict):
                 self.update(val)
             # print('_Output', val, ctx)
             self.ctx = ctx
-            self.timed_out = timed_out
 
         def get(self, key, default=None):
             """Like dict.get, but with special treatment of keys "file:FNAME"
@@ -1417,10 +1414,12 @@ class ProgramRunner:
         the same `input_` and `progpath` several times in a row, the
         cached value is returned instead of running the program again.
 
-        If the program does not finish within the timeout (``timeout``
-        in `input_` or the value of --scripttest-timeout), kill it and
-        its child processes and return an output with the attribute
-        `timed_out` set to a message (the result is cached as well).
+        If the program, or a shell command in the values or
+        transformations of the input, does not finish within the
+        timeout (``timeout`` in `input_` or the value of
+        --scripttest-timeout), kill it and its child processes and fail
+        the test (the timeout is cached as well, so that the other
+        tests of the same program run fail immediately).
         """
 
         def get_prog_args(input_, ctx):
@@ -1521,32 +1520,37 @@ class ProgramRunner:
             return stdin
 
         # Cache key: a copy of input_, so that changes to input_ do
-        # not affect it, and progpath, which affects the program run
-        if cls._input == (input_, progpath):
-            return cls._output
-        cls._input = (deepcopy(input_), progpath)
-        # print(input_, expected)
-        timeout = input_.get('timeout')
-        ctx = _RunContext(
-            tmpdir=tmpdir, env=make_env(input_),
-            encoding=input_.get('encoding', _default_encoding),
-            timeout=_get_timeout() if timeout is None else timeout)
-        prog, args, shell = get_prog_args(input_, ctx)
-        stdin = create_files(input_, ctx)
-        # Run the command
-        # print('running', args)
-        try:
-            stdout, stderr, returncode = _run_process(
-                args, stdin, ctx, shell=shell)
-        except _ProgramTimeout as e:
-            cmd = args if isinstance(args, str) else shlex.join(args)
-            cls._output = cls._Output({}, ctx, timed_out=f'{e}: {cmd}')
-            return cls._output
-        cls._output = cls._Output({
-            'stdout': stdout,
-            'stderr': stderr,
-            'returncode': returncode,
-        }, ctx)
+        # not affect it, and progpath, which affects the program run.
+        # tmpdir is not part of the key, as it differs for each pytest
+        # test: the cached output keeps the context (ctx) of the
+        # actual run, so output files are read and shell commands in
+        # tests are run in the tmpdir of that run, which pytest keeps.
+        # The key is updated only after the run, so that a run that
+        # raised an exception is not cached.
+        if cls._input != (input_, progpath):
+            # print(input_, expected)
+            timeout = input_.get('timeout')
+            ctx = _RunContext(
+                tmpdir=tmpdir, env=make_env(input_),
+                encoding=input_.get('encoding', _default_encoding),
+                timeout=_get_timeout() if timeout is None else timeout)
+            try:
+                prog, args, shell = get_prog_args(input_, ctx)
+                stdin = create_files(input_, ctx)
+                # Run the command
+                # print('running', args)
+                stdout, stderr, returncode = _run_process(
+                    args, stdin, ctx, shell=shell)
+                cls._output = cls._Output({
+                    'stdout': stdout,
+                    'stderr': stderr,
+                    'returncode': returncode,
+                }, ctx)
+            except _ProcessTimeout as e:
+                cls._output = e
+            cls._input = (deepcopy(input_), progpath)
+        if isinstance(cls._output, _ProcessTimeout):
+            pytest.fail(f'{name}: {cls._output}', pytrace=False)
         return cls._output
 
 
@@ -1571,7 +1575,8 @@ def check_program_run(name, input_, outputitem, expected, tmpdir,
              actual output value (list(dict))
       `tmpdir`: The temporary directory in which to run the tests (the
           working directory for the commands and the base directory for
-          input and output files)
+          input and output files; not used if the output of the same
+          program run is cached by `ProgramRunner`)
       `progpath`: The directory or directories from which to search
           for the programs (scripts) to be run. Multiple directories are
           separated with colons and `{PATH}` is replaced with the current
@@ -1588,6 +1593,11 @@ def check_program_run(name, input_, outputitem, expected, tmpdir,
 
     Input and output are encoded in the encoding specified with the
     key ``encoding`` in `input_` (default: UTF-8).
+
+    If the program, or a shell command in the input, the expected
+    values, the transformations or the tests, does not finish within
+    the timeout, fail the test with `pytest.fail` (see
+    `ProgramRunner.run`).
     """
 
     def getfirst(value):
@@ -1596,13 +1606,16 @@ def check_program_run(name, input_, outputitem, expected, tmpdir,
     # print("run", input_, outputitem, expected)
     output = ProgramRunner.run(
         getfirst(name), getfirst(input_), tmpdir, progpath)
-    if output.timed_out:
-        pytest.fail(f'{getfirst(name)}: {output.timed_out}', pytrace=False)
     if not isinstance(outputitem, (list, tuple)):
         outputitem = [outputitem]
         expected = [expected]
     for itemnum, outputitem_item in enumerate(outputitem):
-        _check_output(name, output, outputitem_item, expected[itemnum])
+        try:
+            _check_output(name, output, outputitem_item, expected[itemnum])
+        except _ProcessTimeout as e:
+            item_name = (name[itemnum] if isinstance(name, (list, tuple))
+                         else name)
+            pytest.fail(f'{item_name}: {e}', pytrace=False)
 
 
 def _get_file_content(fname, dir_, encoding):
@@ -2064,24 +2077,35 @@ def _exec_shell(code, stdin, ctx):
 
     Run `code` in ``ctx.tmpdir`` with environment ``ctx.env``, and
     encode `stdin` and decode the output in ``ctx.encoding``, with
-    invalid bytes in the output represented as backslash escapes. Fail
-    the test if `code` does not finish within ``ctx.timeout``.
+    invalid bytes in the output represented as backslash escapes.
+    Return (stdout, stderr, returncode), as `_run_process`. Raise
+    `_ProcessTimeout` if `code` does not finish within
+    ``ctx.timeout``.
     """
     # print('_exec_shell', code, stdin, ctx)
     try:
         result = _run_process(code, stdin, ctx, shell=True)
-    except _ProgramTimeout as e:
-        pytest.fail(f'Shell command {e}: {code}', pytrace=False)
+    except _ProcessTimeout:
+        raise _ProcessTimeout(ctx.timeout, code, 'Shell command') from None
     # print('->', result)
     return result
 
 
-class _ProgramTimeout(Exception):
-    """Exception raised by `_run_process` when a process times out."""
+class _ProcessTimeout(Exception):
+    """Exception raised when a process times out.
 
-    def __init__(self, timeout: float) -> None:
-        super().__init__(f'timed out after {timeout:g} s')
-        self.timeout = timeout
+    `_run_process` raises it for any process, `_exec_shell` for a shell
+    command in a value, transformation or test.
+    """
+
+    def __init__(self, timeout: float, cmd: str, what: str = '') -> None:
+        """Initialize with `timeout`, command `cmd` and description `what`.
+
+        The message is "[`what` ]timed out after `timeout` s: `cmd`".
+        """
+        super().__init__((what + ' ' if what else '')
+                         + f'timed out after {timeout:g} s: {cmd}')
+
 
 
 def _run_process(
@@ -2115,7 +2139,7 @@ def _run_process(
         A tuple (stdout, stderr, returncode).
 
     Raises:
-        _ProgramTimeout: If the process does not finish within
+        _ProcessTimeout: If the process does not finish within
             ``ctx.timeout`` seconds.
     """
     proc = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, shell=shell,
@@ -2127,7 +2151,8 @@ def _run_process(
         _kill_process_group(proc)
         # Wait for the process and close the pipes
         proc.communicate()
-        raise _ProgramTimeout(ctx.timeout) from None
+        cmd = args if isinstance(args, str) else shlex.join(args)
+        raise _ProcessTimeout(ctx.timeout, cmd) from None
     except BaseException:
         _kill_process_group(proc)
         proc.wait()

@@ -3887,12 +3887,15 @@ def test_timeout_option(tmpdir, monkeypatch):
         check_program_run(*testcases[0], tmpdir=str(tmpdir))
     check_program_run(*testcases[1], tmpdir=str(tmpdir))
     with pytest.raises(pytest.fail.Exception,
-                       match=r'^Shell command timed out after 0.2 s: sleep'):
+                       match=(r'^fname 3: Shell test with default timeout:'
+                              r' stdout 1: Shell command timed out after 0.2 s:'
+                              r' sleep')):
         check_program_run(*testcases[2], tmpdir=str(tmpdir))
 
 
 @pytest.mark.parametrize('timeout, error', [
-    (0.2, r'^Shell command timed out after 0.2 s: sleep'),
+    (0.2, (r'^fname 1: : stdout 1: Shell command timed out after 0.2 s:'
+           r' sleep')),
     (0, None),
 ])
 def test_timeout_input_shell(timeout, error, tmpdir, monkeypatch):
@@ -4227,3 +4230,35 @@ def test_empty_transform_expected(tmpdir):
     }])
     assert len(testcases) == 1
     _check_testcases(testcases, tmpdir)
+
+
+def test_failed_run_not_cached(tmpdir):
+    """Test that a program run raising an exception is not cached."""
+    run = _scripttestlib.ProgramRunner.run
+    assert run('t', {'cmdline': 'echo a'}, str(tmpdir))['stdout'] == 'a\n'
+    for _ in range(2):
+        with pytest.raises(ValueError, match='Empty cmdline'):
+            run('t', {'cmdline': ''}, str(tmpdir))
+
+
+def test_input_shell_timeout_cached(tmpdir):
+    """Test that a timeout of an input shell command is cached."""
+    testcases = _expand_value_testcases([{
+        'name': 'T',
+        'input': {
+            'cmdline': 'cat',
+            'stdin': {'value': {'shell': 'echo x >> count; sleep 5'}},
+            'timeout': 0.2,
+        },
+        'output': {'stdout': '', 'stderr': '', 'returncode': 0},
+    }])
+    assert len(testcases) == 3
+    start = time.monotonic()
+    for testcase in testcases:
+        with pytest.raises(pytest.fail.Exception,
+                           match=(r'^fname 1: T: [a-z]+: Shell command timed'
+                                  r' out after 0.2 s: echo x')):
+            check_program_run(*testcase, tmpdir=str(tmpdir))
+    assert time.monotonic() - start < 3
+    with open(os.path.join(tmpdir, 'count')) as f:
+        assert f.read() == 'x\n'
