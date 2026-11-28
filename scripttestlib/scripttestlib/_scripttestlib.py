@@ -1473,7 +1473,7 @@ class ProgramRunner:
                 var_re = re.escape(var)
                 new_vars[var] = re.sub(
                     r'(?<!\$)\$(?:' + var_re + r'\b|\{' + var_re + r'\})',
-                    lambda _mo, orig=orig_value: orig,
+                    lambda _mo: orig_value,
                     value)
             env.update(new_vars)
             # Replace other references with values taking into account the new
