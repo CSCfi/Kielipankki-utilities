@@ -3597,6 +3597,17 @@ def _expand_value_testcases(
     return expand_testcases([(fname, testcases)], granularity='value')
 
 
+def _check_testcases(testcases: list[Any], tmpdir: Any) -> None:
+    """Run `check_program_run` for each of the expanded `testcases`.
+
+    Args:
+        testcases: Test case tuples as returned by `expand_testcases`
+        tmpdir: The pytest `tmpdir` fixture value
+    """
+    for testcase in testcases:
+        check_program_run(*testcase, tmpdir=str(tmpdir))
+
+
 @pytest.mark.parametrize('expected', [
     {'value': 'a', 'transform-expected': {'append': '\n'}},
     'a\n',
@@ -3665,8 +3676,11 @@ def test_dict_of_tests_with_name(tmpdir):
     check_program_run(*testcases[0], tmpdir=str(tmpdir))
 
 
-def test_add_output_test(tmpdir):
+def test_add_output_test(tmpdir, monkeypatch):
     """Test adding a custom output test with add_output_test."""
+    # Restore the test registry afterwards
+    monkeypatch.setattr(_scripttestlib, '_assert_funcs',
+                        dict(_scripttestlib._assert_funcs))
     testcase = {
         'input': {'cmdline': 'echo abc'},
         'output': {'stdout': {'starts-with-test': 'ab'}},
@@ -3675,17 +3689,14 @@ def test_add_output_test(tmpdir):
         _expand_value_testcases([testcase])
     _scripttestlib.add_output_test(
         'starts-with-test', lambda exp, val: val.startswith(exp))
-    try:
-        testcases = _expand_value_testcases([testcase])
+    testcases = _expand_value_testcases([testcase])
+    check_program_run(*testcases[0], tmpdir=str(tmpdir))
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo abc'},
+        'output': {'stdout': {'starts_with_test': 'b'}},
+    }])
+    with pytest.raises(AssertionError):
         check_program_run(*testcases[0], tmpdir=str(tmpdir))
-        testcases = _expand_value_testcases([{
-            'input': {'cmdline': 'echo abc'},
-            'output': {'stdout': {'starts_with_test': 'b'}},
-        }])
-        with pytest.raises(AssertionError):
-            check_program_run(*testcases[0], tmpdir=str(tmpdir))
-    finally:
-        del _scripttestlib._assert_funcs['starts_with_test']
 
 
 def test_add_output_test_exported():
@@ -3716,8 +3727,7 @@ def test_add_output_test_replace(tmpdir, monkeypatch):
         'input': {'cmdline': 'echo a'},
         'output': {'stdout': {'custom-test': 'a'}},
     }])
-    for testcase in testcases:
-        check_program_run(*testcase, tmpdir=str(tmpdir))
+    _check_testcases(testcases, tmpdir)
 
 
 @pytest.mark.parametrize('expected, error', [
@@ -3760,8 +3770,7 @@ def test_transforms_dict_with_name(tmpdir):
         ]},
     }])
     assert len(testcases) == 1
-    for testcase in testcases:
-        check_program_run(*testcase, tmpdir=str(tmpdir))
+    _check_testcases(testcases, tmpdir)
 
 
 def test_expansion_error_context():
@@ -4012,8 +4021,7 @@ def test_python_namespace(tmpdir):
         },
     }])
     assert len(testcases) == 3
-    for testcase in testcases:
-        check_program_run(*testcase, tmpdir=str(tmpdir))
+    _check_testcases(testcases, tmpdir)
     assert 'func' not in vars(_scripttestlib)
     assert isinstance(_scripttestlib._assert_funcs, dict)
 
@@ -4047,8 +4055,7 @@ def test_shell_transform_tmpdir_env(tmpdir):
         },
     }])
     assert len(testcases) == 2
-    for testcase in testcases:
-        check_program_run(*testcase, tmpdir=str(tmpdir))
+    _check_testcases(testcases, tmpdir)
 
 
 @pytest.mark.parametrize('input_, output', [
@@ -4074,8 +4081,7 @@ def test_encoding_latin1(input_, output, tmpdir):
         'input': {**input_, 'encoding': 'latin-1'},
         'output': output,
     }])
-    for testcase in testcases:
-        check_program_run(*testcase, tmpdir=str(tmpdir))
+    _check_testcases(testcases, tmpdir)
 
 
 def test_encoding_utf8_invalid(tmpdir):
@@ -4086,8 +4092,7 @@ def test_encoding_utf8_invalid(tmpdir):
         'output': {'stdout': '\\xff', 'file:out.txt': 'a\\xff'},
     }])
     assert len(testcases) == 2
-    for testcase in testcases:
-        check_program_run(*testcase, tmpdir=str(tmpdir))
+    _check_testcases(testcases, tmpdir)
 
 
 @pytest.mark.parametrize('encoding, error', [
@@ -4148,8 +4153,7 @@ def test_default_input_only(input_, expected_count, tmpdir):
     ])
     assert len(testcases) == expected_count * 2
     assert testcases[0][1] == {'cmdline': 'cat', 'stdin': 'a\n'}
-    for testcase in testcases:
-        check_program_run(*testcase, tmpdir=str(tmpdir))
+    _check_testcases(testcases, tmpdir)
 
 
 def test_default_input_not_shared():
@@ -4162,10 +4166,9 @@ def test_default_input_not_shared():
     ])
     assert len(testcases) == 3
     inputs = [testcase[1] for testcase in testcases]
-    for i, input1 in enumerate(inputs):
-        for input2 in inputs[i + 1:]:
-            assert input1 is not input2
-            assert input1['envvars'] is not input2['envvars']
+    for input1, input2 in itertools.combinations(inputs, 2):
+        assert input1 is not input2
+        assert input1['envvars'] is not input2['envvars']
 
 
 def test_cmdline_shell_tmpdir_env(tmpdir):
@@ -4196,5 +4199,4 @@ def test_cmdline_shell_tmpdir_env(tmpdir):
         },
     }])
     assert len(testcases) == 2
-    for testcase in testcases:
-        check_program_run(*testcase, tmpdir=str(tmpdir))
+    _check_testcases(testcases, tmpdir)
