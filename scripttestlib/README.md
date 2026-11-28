@@ -105,6 +105,12 @@ values and tests. The timeout can be changed with the pytest option
 individual test with the input key `timeout` (see
 [below](#test-cases)).
 
+The output of the program is read until its standard output and
+standard error are closed, so a child process left running in the
+background that keeps them open makes the program run last until the
+child exits or the timeout is reached. Other child processes left
+running in the background are killed when the program exits.
+
 ### Grouped test output
 
 By default, `scripttestlib` tests are organized by their source files

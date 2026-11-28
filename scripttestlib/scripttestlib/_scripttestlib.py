@@ -33,10 +33,12 @@ import re
 import shlex
 import signal
 import sys
+import threading
 import weakref
 
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from itertools import product
@@ -2107,6 +2109,48 @@ class _ProcessTimeout(Exception):
                          + f'timed out after {timeout:g} s: {cmd}')
 
 
+# Seconds to wait for the output pipes to be closed after killing a
+# timed-out process group
+_pipe_close_timeout: float = 5
+
+
+def _exit_on_signal(signum: int, frame: Any) -> None:
+    """Signal handler: exit pytest because of signal `signum`.
+
+    `pytest.exit` raises an exception, so `_run_process` can kill the
+    process group of the running process before pytest exits.
+    """
+    pytest.exit(f'Terminated by signal {signal.Signals(signum).name}',
+                returncode=128 + signum)
+
+
+@contextmanager
+def _exit_on_termination_signals() -> Iterator[None]:
+    """Context manager: make SIGTERM and SIGHUP exit pytest via an exception.
+
+    By default, these signals terminate the Python process without
+    running exception handlers. Processes run in a session of their
+    own by `_run_process` would not receive the signal and would be
+    left running. The handlers are installed only in the main thread
+    (as required by `signal.signal`) and not for a signal ignored at
+    the time (for example, SIGHUP with ``nohup``); the previous
+    handlers are restored afterwards.
+    """
+    prev_handlers = {}
+    if threading.current_thread() is threading.main_thread():
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            handler = signal.getsignal(sig)
+            # SIG_IGN: the signal is ignored (for example, with
+            # nohup); None: the handler was not installed from Python,
+            # so it could not be restored
+            if handler not in (signal.SIG_IGN, None):
+                prev_handlers[sig] = signal.signal(sig, _exit_on_signal)
+    try:
+        yield
+    finally:
+        for sig, handler in prev_handlers.items():
+            signal.signal(sig, handler)
+
 
 def _run_process(
         args: str | Sequence[str],
@@ -2122,7 +2166,14 @@ def _run_process(
     `KeyboardInterrupt`), it can be killed together with its child
     processes, such as those started by a shell or a shell script.
     Otherwise, a child process could keep the output pipes open and
-    reading the output would hang.
+    reading the output would hang. SIGTERM and SIGHUP are converted to
+    an exception while the process runs, so that the process group is
+    killed also then. After a normal exit, the process group is killed
+    as well, so that background processes started by the process do
+    not remain running. Note that the output is read until the pipes
+    are closed, so a background process that keeps standard output or
+    standard error open delays the return until it exits or the
+    timeout is reached.
 
     Args:
         args: The program and its arguments (a list), or a command
@@ -2142,24 +2193,43 @@ def _run_process(
         _ProcessTimeout: If the process does not finish within
             ``ctx.timeout`` seconds.
     """
-    proc = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, shell=shell,
-                 cwd=ctx.tmpdir, env=ctx.env, start_new_session=True)
-    try:
-        stdout, stderr = proc.communicate(stdin.encode(ctx.encoding),
-                                          timeout=ctx.timeout or None)
-    except TimeoutExpired:
+    with _exit_on_termination_signals():
+        proc = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE,
+                     shell=shell, cwd=ctx.tmpdir, env=ctx.env,
+                     start_new_session=True)
+        try:
+            stdout, stderr = proc.communicate(stdin.encode(ctx.encoding),
+                                              timeout=ctx.timeout or None)
+        except TimeoutExpired:
+            _kill_process_group(proc)
+            _close_pipes(proc)
+            cmd = args if isinstance(args, str) else shlex.join(args)
+            raise _ProcessTimeout(ctx.timeout, cmd) from None
+        except BaseException:
+            _kill_process_group(proc)
+            proc.wait()
+            raise
+        # Kill possible background processes left running
         _kill_process_group(proc)
-        # Wait for the process and close the pipes
-        proc.communicate()
-        cmd = args if isinstance(args, str) else shlex.join(args)
-        raise _ProcessTimeout(ctx.timeout, cmd) from None
-    except BaseException:
-        _kill_process_group(proc)
-        proc.wait()
-        raise
     return (stdout.decode(ctx.encoding, errors='backslashreplace'),
             stderr.decode(ctx.encoding, errors='backslashreplace'),
             proc.returncode)
+
+
+def _close_pipes(proc: Popen) -> None:
+    """Wait for the killed process `proc` and close its pipes.
+
+    Wait at most `_pipe_close_timeout` seconds for the output pipes to
+    be closed: a descendant process that has left the process group
+    of `proc` (for example, with ``setsid``) may keep them open.
+    """
+    try:
+        proc.communicate(timeout=_pipe_close_timeout)
+    except TimeoutExpired:
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe:
+                pipe.close()
+        proc.wait()
 
 
 def _kill_process_group(proc: Popen) -> None:

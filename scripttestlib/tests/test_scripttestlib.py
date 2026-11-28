@@ -13,7 +13,10 @@ import importlib.util
 import itertools
 import os.path
 import re
+import shutil
+import signal
 import stat
+import subprocess
 import sys
 import time
 
@@ -4262,3 +4265,95 @@ def test_input_shell_timeout_cached(tmpdir):
     assert time.monotonic() - start < 3
     with open(os.path.join(tmpdir, 'count')) as f:
         assert f.read() == 'x\n'
+
+
+def _process_exists(pid: int) -> bool:
+    """Return `True` if process `pid` exists and is not a zombie."""
+    try:
+        with open(f'/proc/{pid}/stat') as f:
+            # The state follows the command name in parentheses
+            return f.read().rpartition(')')[2].split()[0] != 'Z'
+    except FileNotFoundError:
+        return False
+
+
+def _wait_for(cond, timeout: float = 5) -> bool:
+    """Wait at most `timeout` seconds for ``cond()`` to be true."""
+    end = time.monotonic() + timeout
+    while not cond():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def _make_ctx(tmpdir: Any, timeout: float = 0) -> Any:
+    """Return a `_RunContext` for `tmpdir` with `timeout`."""
+    return _scripttestlib._RunContext(
+        tmpdir=str(tmpdir), env=None, encoding='utf-8', timeout=timeout)
+
+
+@pytest.mark.skipif(not os.path.isdir('/proc'), reason='requires /proc')
+@pytest.mark.parametrize('signum', [signal.SIGTERM, signal.SIGHUP])
+def test_run_process_terminated(signum, tmpdir):
+    """Test that the process group is killed when Python is terminated."""
+    libdir = os.path.dirname(os.path.dirname(_scripttestlib.__file__))
+    pidfile = os.path.join(tmpdir, 'pid')
+    script = (
+        f'import sys; sys.path.insert(0, {libdir!r})\n'
+        'from scripttestlib import _scripttestlib as s\n'
+        f's._run_process("echo $$ > pid; exec sleep 30", "",'
+        f' s._RunContext({str(tmpdir)!r}, None, "utf-8", 0), shell=True)\n')
+    proc = subprocess.Popen([sys.executable, '-c', script],
+                            stderr=subprocess.DEVNULL)
+    pid = None
+    try:
+        assert _wait_for(lambda: os.path.getsize(pidfile) > 0
+                         if os.path.exists(pidfile) else False)
+        with open(pidfile) as f:
+            pid = int(f.read())
+        proc.send_signal(signum)
+        proc.wait(timeout=10)
+        assert _wait_for(lambda: not _process_exists(pid))
+    finally:
+        proc.kill()
+        if pid and _process_exists(pid):
+            os.kill(pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(not shutil.which('setsid'), reason='requires setsid')
+def test_timeout_escaped_descendant(tmpdir, monkeypatch):
+    """Test a timeout with a descendant outside the process group.
+
+    The descendant keeps the output pipes open, but the timeout should
+    still take effect.
+    """
+    monkeypatch.setattr(_scripttestlib, '_pipe_close_timeout', 0.2)
+    start = time.monotonic()
+    try:
+        with pytest.raises(_scripttestlib._ProcessTimeout):
+            _scripttestlib._run_process(
+                'setsid sh -c "echo \\$\\$ > pid; exec sleep 30" & sleep 30',
+                '', _make_ctx(tmpdir, 0.2), shell=True)
+        assert time.monotonic() - start < 5
+    finally:
+        pidfile = os.path.join(tmpdir, 'pid')
+        if _wait_for(lambda: os.path.exists(pidfile), 2):
+            with open(pidfile) as f:
+                pid = f.read().strip()
+            if pid:
+                os.kill(int(pid), signal.SIGKILL)
+
+
+@pytest.mark.skipif(not os.path.isdir('/proc'), reason='requires /proc')
+def test_background_process_killed(tmpdir):
+    """Test that a background process is killed after a normal exit."""
+    stdout, _, _ = _scripttestlib._run_process(
+        'sleep 30 > /dev/null 2>&1 & echo $!', '', _make_ctx(tmpdir),
+        shell=True)
+    pid = int(stdout)
+    try:
+        assert _wait_for(lambda: not _process_exists(pid))
+    finally:
+        if _process_exists(pid):
+            os.kill(pid, signal.SIGKILL)
