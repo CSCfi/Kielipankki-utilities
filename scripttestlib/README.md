@@ -303,7 +303,12 @@ test case:
         order, each transformation to the output of the preceding one.
         If the value is a plain `str` or `int`, or a list contains a
         plain `str` or `int` (or `None`), it is treated as replacing
-        the value completely (implicit `set-value`).
+        the value completely (implicit `set-value`). A `null` value
+        (`None`), an empty list and an empty dict mean no
+        transformations; this applies also to `transform`,
+        `transform-expected` and `transform-actual` in `output` and in
+        expected values below, but not to grouped transformations (see
+        below).
 
 	`cmdline`, `stdin`, `file:FNAME` and the values under `files` may
     be either plain strings containing the content, or dicts of one or
@@ -531,7 +536,9 @@ test case:
     file-specific and test-specific ones.
 
     If untransformed tests should also be generated, the list must
-    also include an empty `dict` `{}`.
+    also include an empty `dict` `{}`. An empty list and a `null`
+    value are errors. In the `dict`s of the list, a `null`
+    transformation value is an implicit `set-value` to `null`.
 
 -   `status`: The status of the test (optional). Tests should pass by
     default, but `status` can mark otherwise. Allowed values are:
@@ -619,11 +626,14 @@ is equivalent to
       output:
         stdout: 'test\n'
 
-A test case may also omit `input` or `output` (or have an empty
-value for it), in which case the default value is used as such. A
-`null` item in a list of inputs likewise stands for the default
-input. An item containing only `defs` is not a test case, even if
-default values exist.
+A test case may also omit `input` or `output` (or have a `null` value
+or an empty dict `{}` for it), in which case the default value is
+used as such. If there is no default value either, a missing or
+`null` value is an error, whereas `input: {}` fails only when the
+test is run and `output: {}` generates no tests. A `null` item in a
+list of inputs likewise stands for the default input. An item
+containing only `defs` is not a test case, even if default values
+exist.
 
 Similarly, a default values item overrides the values in a possible
 previous default values. To clear the default values completely, use

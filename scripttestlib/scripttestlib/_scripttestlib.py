@@ -975,6 +975,9 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
             raise ValueError(
                 'Value of test case "transform" is not a list:'
                 f' {transform_groups!r}')
+        if not transform_groups:
+            # An empty list would silently generate no tests
+            raise ValueError('Value of test case "transform" is an empty list')
         result = []
         for input_, output in input_outputs:
             for transform_group in transform_groups:
@@ -1142,11 +1145,15 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                         _make_status_mark(default_status)
                     continue
                 # Skip items containing only reusable definitions (or
-                # nothing) and test cases without input or output
-                if (set(tc.keys()) <= {'defs'}
-                        or ('input' not in tc and not default_input)
-                        or ('output' not in tc and not default_output)):
+                # nothing)
+                if set(tc.keys()) <= {'defs'}:
                     continue
+                for key, default in (('input', default_input),
+                                     ('output', default_output)):
+                    if tc.get(key) is None and not default:
+                        raise ValueError(
+                            f'No "{key}" in the test case and no default'
+                            f' {key}')
                 subcases = make_subcases(fname, tc, tcnum,
                                          default_input, default_output)
                 status_value = tc.get('status') or default_status

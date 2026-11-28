@@ -3799,6 +3799,9 @@ def test_expansion_error_context():
       'transform': {'input': {}}},
      'Value of test case "transform" is not a list'),
     ({'input': {'cmdline': 'echo'}, 'output': {'stdout': ''},
+      'transform': []},
+     'Value of test case "transform" is an empty list'),
+    ({'input': {'cmdline': 'echo'}, 'output': {'stdout': ''},
       'transform': [{'input': 'x'}]},
      'Value of test case "transform" "input" is not a dict'),
     ({'defaults': {'input': 'echo'}},
@@ -4335,6 +4338,17 @@ def test_default_output_files(tmpdir):
     ])
     assert len(testcases) == 1
     _check_testcases(testcases, tmpdir)
+
+
+@pytest.mark.parametrize('testcase, error', [
+    ({'name': 'T', 'output': {'stdout': ''}}, 'No "input"'),
+    ({'input': None, 'output': {'stdout': ''}}, 'No "input"'),
+    ({'input': {'cmdline': 'echo'}}, 'No "output"'),
+])
+def test_missing_input_output(testcase, error):
+    """Test that a test case without input or output raises ValueError."""
+    with pytest.raises(ValueError, match=error):
+        _expand_value_testcases([testcase])
 
 
 def test_input_shell_timeout_cached(tmpdir):
