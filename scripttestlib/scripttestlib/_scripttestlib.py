@@ -608,14 +608,15 @@ _allowed_keys_re = dict((key, re.compile('|'.join(vals)))
 
 
 def _check_testcase_keys(obj, branch=None):
-    """Check that keys in `obj` in `branch` of a testcase are allowed.
+    """Check that `obj` in `branch` of a testcase is a dict with allowed keys.
 
-    Raise `ValueError` if a non-allowed key is found. The allowed keys
-    for each "branch" are listed in the `_allowed_keys` global
-    variable above. If `branch` is `None`, treat `obj` as a complete
-    testcase and check the top-level keys.
+    Raise `ValueError` if `obj` is not a dict or if a non-allowed key
+    is found. The allowed keys for each "branch" are listed in the
+    `_allowed_keys` global variable above. If `branch` is `None`,
+    treat `obj` as a complete testcase and check the top-level keys.
     """
     where = 'test case ' + ('top level' if branch is None else f'"{branch}"')
+    _check_is_dict(obj, where)
     obj_keys = obj.keys()
     if branch is None:
         unknown = set(obj_keys) - _allowed_keys_top
@@ -623,6 +624,20 @@ def _check_testcase_keys(obj, branch=None):
         unknown = set(key for key in obj_keys
                       if not _allowed_keys_re[branch].fullmatch(key))
     _check_unknown_keys(unknown, where)
+
+
+def _check_is_dict(obj: Any, where: str) -> None:
+    """Raise `ValueError` if `obj` is not a dict.
+
+    Args:
+        obj: The object to check
+        where: A description of `obj` for the error message
+
+    Raises:
+        ValueError: If `obj` is not a dict.
+    """
+    if not isinstance(obj, dict):
+        raise ValueError(f'Value of {where} is not a dict: {obj!r}')
 
 
 def _check_unknown_keys(unknown: set[str], where: str) -> None:
@@ -713,6 +728,7 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         # specified in the other way
         tc_output = get_output_value(tc)
         if tc_output is not None:
+            _check_is_dict(tc_output, 'test case "output"')
             _convert_files_dict(tc_output, 'output')
         # print(tcnum, inputs)
         subcases = []
@@ -720,7 +736,7 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         for inputnum, input_ in enumerate(inputs):
             # print(tcname, inputnum, input_, file=sys.stderr)
             _convert_files_dict(input_, 'input')
-            inputname = (input_ or {}).get('name') or ''
+            inputname = input_.get('name') or ''
             input_ = get_value(default_input, input_)
             _check_testcase_keys(input_, 'input')
             for key, check_func in _input_value_checks.items():
@@ -768,6 +784,7 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
             if not input_:
                 expanded.append({})
                 continue
+            _check_is_dict(input_, 'test case "input" (or its item)')
             # Keys whose values should be expanded
             expand_keys = [
                 key for key, val in input_.items()
@@ -954,6 +971,10 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         transformations to input, expected output and actual output
         items.
         """
+        if not isinstance(transform_groups, list):
+            raise ValueError(
+                'Value of test case "transform" is not a list:'
+                f' {transform_groups!r}')
         result = []
         for input_, output in input_outputs:
             for transform_group in transform_groups:
@@ -990,6 +1011,8 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                 continue
             if transform_top_name == 'defs':
                 continue
+            _check_is_dict(transform_top,
+                           f'test case "transform" "{transform_top_name}"')
             # target_top is "input" or "output"
             target_top, _, kind = transform_top_name.partition('-')
             # "output" == "output-expected"
@@ -1101,6 +1124,7 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                     for key, value in (('input', defaults.get('input')),
                                        ('output', get_output_value(defaults))):
                         if value is not None:
+                            _check_is_dict(value, f'"defaults" "{key}"')
                             _convert_files_dict(value, key)
                     # print(default_input, end=' -> ')
                     default_input = dict_deep_update(
@@ -1179,6 +1203,7 @@ def _convert_files_dict(d, type_):
 
     type_ is "input" or "output", used only in the error message"""
     if 'files' in d:
+        _check_is_dict(d['files'], f'"{type_}" "files"')
         for fname, value in d['files'].items():
             if ('file:' + fname) in d:
                 raise ValueError(

@@ -3786,6 +3786,32 @@ def test_expansion_error_context():
         _expand_value_testcases([{'defaults': {}}, 'x'], fname='f.yaml')
 
 
+@pytest.mark.parametrize('testcase, error', [
+    ({'input': 'echo', 'output': {'stdout': ''}},
+     'Value of test case "input" .*is not a dict'),
+    ({'input': [{'cmdline': 'echo'}, 'echo'], 'output': {'stdout': ''}},
+     'Value of test case "input" .*is not a dict'),
+    ({'input': {'cmdline': 'echo'}, 'output': 'x'},
+     'Value of test case "output" is not a dict'),
+    ({'input': {'cmdline': 'echo', 'files': ['a']}, 'output': {'stdout': ''}},
+     'Value of "input" "files" is not a dict'),
+    ({'input': {'cmdline': 'echo'}, 'output': {'stdout': ''},
+      'transform': {'input': {}}},
+     'Value of test case "transform" is not a list'),
+    ({'input': {'cmdline': 'echo'}, 'output': {'stdout': ''},
+      'transform': [{'input': 'x'}]},
+     'Value of test case "transform" "input" is not a dict'),
+    ({'defaults': {'input': 'echo'}},
+     'Value of "defaults" "input" is not a dict'),
+    ({'defaults': 'x'},
+     'Value of test case "defaults" is not a dict'),
+])
+def test_expansion_type_errors(testcase, error):
+    """Test that values of wrong types raise ValueError with context."""
+    with pytest.raises(ValueError, match=r'^f: test case 1: ' + error):
+        _expand_value_testcases([testcase], fname='f')
+
+
 @pytest.mark.parametrize('status, error', [
     ('xfial', 'Unknown test status "xfial"'),
     ('skipif', 'Missing condition'),
