@@ -1379,8 +1379,9 @@ def _get_key_opts(key, value_dict):
     reflags = value_dict.get('reflags', '')
     if isinstance(reflags, list):
         key_opts.extend(reflags)
-    else:
-        key_opts.extend(reflags.split())
+    elif reflags:
+        # Not split at whitespace, so that "DOTALL | VERBOSE" works
+        key_opts.append(reflags)
     return key, key_opts
 
 

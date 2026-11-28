@@ -379,6 +379,16 @@ _testcase_files_content = [
                          'reflags': 'DOTALL|VERBOSE',
                          'value': 'test1 . test2',
                      },
+                     {
+                         'test': 'regex',
+                         'reflags': 'DOTALL | re.VERBOSE',
+                         'value': 'test1 . test2',
+                     },
+                     {
+                         'test': 'regex',
+                         'reflags': ['DOTALL', 'VERBOSE'],
+                         'value': 'test1 . test2',
+                     },
                  ],
                  'stderr': '',
                  'returncode': 0,

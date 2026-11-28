@@ -266,12 +266,13 @@ test case:
                 `\g<name>`
             -   `count`: the number of replacements (optional;
                 default: all)
-            -   `reflags`: regular expression flags for `regex`. The
-                value is as in Python, except that the names of the
-                flag constants need not be prefixed by `re.`; e.g.,
-                `DOTALL|VERBOSE` is the same as
-                `re.DOTALL|re.VERBOSE`. Alternatively, the flags can
-                be suffixed to the *key* `regex` following a space.
+            -   `reflags`: regular expression flags for `regex`: names
+                of the flag constants of the Python module `re`,
+                optionally prefixed by `re.`, separated by `|` or given
+                as a list; e.g., `DOTALL|VERBOSE` is the same as
+                `re.DOTALL|re.VERBOSE`. Alternatively, the flags can be
+                suffixed to the *key* `regex` following a space, in
+                which case they must not contain spaces.
 
             A `str` value is of the form `/`_regex_`/`_with_`/`
             replacing matches of regular expression _regex_ with
@@ -457,11 +458,13 @@ test case:
     For the tests `regex` (`matches`) and `not-regex` (`not-matches`),
     a value for the `flags` parameter to the `re.search` function can
     be passed either via the value of `reflags` or appended to the
-    test name, separated by whitespace. The value is as in Python,
-    except that the names of the flag constants need not be prefixed
-    by `re.`. For example, the test name may be `regex
-    DOTALL|VERBOSE`, corresponding to `re.search(`*expected* `,
-    `*actual* `, re.DOTALL|re.VERBOSE)`.
+    test name, separated by whitespace. The value consists of the
+    names of the flag constants of the Python module `re`, optionally
+    prefixed by `re.`, separated by `|` (without spaces when appended
+    to the test name); the value of `reflags` may also be a list of
+    names. For example, the test name may be `regex DOTALL|VERBOSE`,
+    corresponding to `re.search(`*expected*`, `*actual*`,
+    re.DOTALL|re.VERBOSE)`.
 
     For the tests `in` and `not-in`, the expected value may be either
     `str` or `list`: if `str`, the actual value should be contained in
