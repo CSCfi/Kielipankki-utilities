@@ -3842,13 +3842,14 @@ def test_timeout(input_, tmpdir):
     """Test that a program run times out with input "timeout"."""
     testcases = _expand_value_testcases([{
         'name': 'Timeout',
-        'input': {**input_, 'timeout': 1},
+        'input': {**input_, 'timeout': 0.2},
         'output': {'stdout': '', 'returncode': 0},
     }])
     assert len(testcases) == 2
     start = time.monotonic()
     with pytest.raises(pytest.fail.Exception,
-                       match=r'^fname 1: Timeout: .*timed out after 1 s: sleep'):
+                       match=(r'^fname 1: Timeout: .*'
+                              r'timed out after 0.2 s: sleep')):
         check_program_run(*testcases[0], tmpdir=str(tmpdir))
     assert time.monotonic() - start < 4
     # The timed-out result is cached, so the second test of the same
@@ -3862,7 +3863,7 @@ def test_timeout(input_, tmpdir):
 def test_timeout_option(tmpdir, monkeypatch):
     """Test the default timeout and overriding it with timeout: 0."""
     monkeypatch.setattr(_scripttestlib, '_option_scripttest_timeout', 0)
-    set_scripttest_timeout(0.5)
+    set_scripttest_timeout(0.2)
     testcases = _expand_value_testcases([
         {
             'name': 'Default timeout',
@@ -3871,7 +3872,7 @@ def test_timeout_option(tmpdir, monkeypatch):
         },
         {
             'name': 'No timeout',
-            'input': {'cmdline': 'sleep 1', 'timeout': 0},
+            'input': {'cmdline': 'sleep 0.4', 'timeout': 0},
             'output': {'returncode': 0},
         },
         {
@@ -3881,11 +3882,12 @@ def test_timeout_option(tmpdir, monkeypatch):
         },
     ])
     with pytest.raises(pytest.fail.Exception,
-                       match=r'^fname 1: Default timeout: .*timed out after 0.5 s'):
+                       match=(r'^fname 1: Default timeout: .*'
+                              r'timed out after 0.2 s')):
         check_program_run(*testcases[0], tmpdir=str(tmpdir))
     check_program_run(*testcases[1], tmpdir=str(tmpdir))
     with pytest.raises(pytest.fail.Exception,
-                       match=r'^Shell command timed out after 0.5 s: sleep'):
+                       match=r'^Shell command timed out after 0.2 s: sleep'):
         check_program_run(*testcases[2], tmpdir=str(tmpdir))
 
 
