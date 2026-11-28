@@ -643,20 +643,6 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         else:
             return base_val
 
-    def add_transforms(base, add):
-        """Append transforms `add` to the list `base`
-
-        If `add` is a dictionary, append each key-value pair as a
-        dictionary of its own.
-        """
-        # print('add_transforms', base, add)
-        if isinstance(add, dict):
-            add = [{key: val} for key, val in add.items()]
-        elif add is None or isinstance(add, (str, int)):
-            add = [add]
-        base.extend(add)
-        return base
-
     def make_subcase_tuple(subcases):
         """Convert a list of tuples to a tuple of lists (tuples)
 
@@ -827,8 +813,8 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
             # Reset the values for each file if file-specific transformations
             # had been appended
             expected_trans = _get_expected_transforms(output)
-            actual_trans = add_transforms(
-                [], output.get('transform-actual', []))
+            actual_trans = _add_transforms(
+                [], output.get('transform-actual'))
             # print('trans', expected_trans, actual_trans)
             expected_val_count = len(expected_vals)
             for expected_val_num, expected_val in enumerate(expected_vals):
@@ -840,17 +826,17 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                     num=(' ' + str(expected_val_num + 1)
                          if expected_val_count > 1 else ''))
                 if isinstance(expected_val, dict):
-                    _check_expected_value_dict(expected_val)
+                    kind = _get_expected_value_kind(expected_val)
                     exp_trans = _get_expected_transforms(expected_val)
-                    act_trans = expected_val.get('transform-actual', [])
-                    if 'value' in expected_val:
+                    act_trans = expected_val.get('transform-actual')
+                    if kind == 'value':
                         test = expected_val.get('test', '==')
                         test, test_opts = _get_key_opts(test, expected_val)
                         exp_trans1 = expected_trans.copy()
                         act_trans1 = actual_trans.copy()
                         # print(exp_trans1, exp_trans, act_trans1, act_trans)
-                        add_transforms(exp_trans1, exp_trans)
-                        add_transforms(act_trans1, act_trans)
+                        _add_transforms(exp_trans1, exp_trans)
+                        _add_transforms(act_trans1, act_trans)
                         # print(exp_trans1, act_trans1)
                         # exp_trans1 = expected_trans.copy()
                         # exp_trans1.extend(exp_trans)
@@ -864,22 +850,17 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                             'transform-actual': act_trans1,
                         }
                         subcases.append((item_descr, input_, key, exp_output))
-                    elif exp_trans or act_trans:
+                    elif kind == 'transforms':
                         # File-specific transformations are appended to the
                         # global ones for all subsequent tests for this file
-                        add_transforms(expected_trans, exp_trans)
-                        add_transforms(actual_trans, act_trans)
+                        _add_transforms(expected_trans, exp_trans)
+                        _add_transforms(actual_trans, act_trans)
                     else:
-                        test_num = 0
-                        for test, exp_vals in expected_val.items():
+                        for test_num, (test, exp_vals) in enumerate(
+                                _get_expected_value_tests(expected_val),
+                                start=1):
                             # print('test', test, exp_vals)
-                            # "name" is the name of the subtest
-                            if test == 'name':
-                                continue
-                            test_num += 1
                             test, *test_opts = test.split()
-                            if not isinstance(exp_vals, list):
-                                exp_vals = [exp_vals]
                             for exp_val_num, exp_val in enumerate(exp_vals):
                                 exp_output = {
                                     'value': exp_val,
@@ -1004,16 +985,13 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
             return [add_new_transform(subtarget, transform_key, transform_items)
                     for subtarget in target]
         elif isinstance(target, dict):
-            if 'value' in target:
+            kind = _get_expected_value_kind(target)
+            if kind == 'value':
                 # Make the existing transformations (if any) a list,
                 # to which to append
-                transforms = target.get(transform_key)
-                if transforms is None:
-                    transforms = []
-                elif not isinstance(transforms, list):
-                    transforms = [transforms]
-                target[transform_key] = transforms
-            elif any(key in target for key in _transform_keys):
+                target[transform_key] = _add_transforms(
+                    [], target.get(transform_key))
+            elif kind == 'transforms':
                 # Return test-specific transformations (a
                 # transformation dict within a list) intact
                 return target
@@ -1022,14 +1000,7 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                 # as keys, and possibly "name" for the name of the
                 # subtest
                 result = []
-                for test_name, test_vals in target.items():
-                    if test_name == 'name':
-                        continue
-                    # Raise ValueError for an unknown test name
-                    _canonical_test_name(test_name)
-                    # The value can be a list of values to test
-                    if not isinstance(test_vals, list):
-                        test_vals = [test_vals]
+                for test_name, test_vals in _get_expected_value_tests(target):
                     for test_val in test_vals:
                         new_target = {
                             'test': test_name,
@@ -1170,6 +1141,7 @@ def _convert_files_dict(d, type_):
 
 # The keys for transformations in output and expected values
 _transform_keys = ('transform', 'transform-expected', 'transform-actual')
+_transform_keys_set = frozenset(_transform_keys)
 
 
 # The keys allowed in an expected value dict with key "value"
@@ -1182,21 +1154,25 @@ _expected_value_keys = {
 }
 
 
-def _check_expected_value_dict(value: dict[str, Any]) -> None:
-    """Check the keys of the expected value dict `value`.
+def _get_expected_value_kind(value: dict[str, Any]) -> str:
+    """Check the expected value dict `value` and return its kind.
 
-    `value` is one of the following:
+    `value` is of one of the following kinds:
 
-    1. a dict with the key ``value``, which may also have the keys in
-       `_expected_value_keys`, in which the value of ``test`` must be
-       a known test name;
-    2. a dict without ``value`` with transformations: only the keys in
-       `_transform_keys` and ``name`` are allowed; or
-    3. a dict of tests: each key except ``name`` must be a known test
-       name (possibly followed by options).
+    1. ``value``: a dict with the key ``value``, which may also have
+       the keys in `_expected_value_keys`, in which the value of
+       ``test`` must be a known test name;
+    2. ``transforms``: a dict without ``value`` with transformations:
+       only the keys in `_transform_keys` and ``name`` are allowed; or
+    3. ``tests``: a dict of tests: each key except ``name`` must be a
+       known test name (possibly followed by options).
 
     Args:
         value: The expected value dict to check
+
+    Returns:
+        The kind of `value`: ``'value'``, ``'transforms'`` or
+        ``'tests'``.
 
     Raises:
         ValueError: If `value` contains a key that is not allowed or an
@@ -1211,15 +1187,58 @@ def _check_expected_value_dict(value: dict[str, Any]) -> None:
                 + ', '.join(sorted(unknown)))
         if 'test' in value:
             _canonical_test_name(value['test'])
-    elif keys & set(_transform_keys):
-        unknown = keys - set(_transform_keys) - {'name'}
+        return 'value'
+    elif keys & _transform_keys_set:
+        unknown = keys - _transform_keys_set - {'name'}
         if unknown:
             raise ValueError(
                 'Expected value transformations without "value" mixed with'
                 ' other keys: ' + ', '.join(sorted(unknown)))
+        return 'transforms'
     else:
         for key in keys - {'name'}:
             _canonical_test_name(key)
+        return 'tests'
+
+
+def _get_expected_value_tests(
+        value: dict[str, Any]) -> list[tuple[str, list[Any]]]:
+    """Return the tests in the expected value dict of tests `value`.
+
+    Args:
+        value: An expected value dict of kind ``tests`` (see
+            `_get_expected_value_kind`)
+
+    Returns:
+        A list of pairs (test, values), in which test is the test
+        name, possibly followed by options, and values is the list of
+        the expected values for the test; the key ``name`` (the name
+        of the subtest) is skipped.
+    """
+    return [(test, vals if isinstance(vals, list) else [vals])
+            for test, vals in value.items() if test != 'name']
+
+
+def _add_transforms(base: list[Any], add: Any) -> list[Any]:
+    """Append the transformations `add` to the list `base`.
+
+    Args:
+        base: The list of transformations to append to (modified in
+            place)
+        add: The transformations to append: a dict is appended as
+            single-item dicts, a list item by item and any other value
+            except `None` as a single item; `None` is skipped
+
+    Returns:
+        `base` with `add` appended.
+    """
+    if isinstance(add, dict):
+        base.extend({key: val} for key, val in add.items())
+    elif isinstance(add, list):
+        base.extend(add)
+    elif add is not None:
+        base.append(add)
+    return base
 
 
 def _get_expected_transforms(d: dict[str, Any]) -> list[Any]:
@@ -1227,27 +1246,18 @@ def _get_expected_transforms(d: dict[str, Any]) -> list[Any]:
 
     Concatenate the transformations in the values of the keys
     ``transform`` and ``transform-expected`` (in this order) of `d`,
-    so that both may be specified. A key that is absent or has the
-    value `None` is skipped.
+    each normalized as by `_add_transforms`, so that both keys may be
+    specified.
 
     Args:
         d: An output dict or an expected value dict
 
     Returns:
-        A list of transformations: a dict value is converted to a list
-        of single-item dicts, and a scalar to a single-item list.
+        A list of transformations.
     """
-    result = []
+    result: list[Any] = []
     for key in ('transform', 'transform-expected'):
-        transforms = d.get(key)
-        if transforms is None:
-            continue
-        if isinstance(transforms, dict):
-            result.extend({key: val} for key, val in transforms.items())
-        elif isinstance(transforms, list):
-            result.extend(transforms)
-        else:
-            result.append(transforms)
+        _add_transforms(result, d.get(key))
     return result
 
 
@@ -1653,25 +1663,27 @@ def _make_value(value, trans_key, ctx, global_trans=None,
 
 
 def _transform_value(value, trans, ctx):
-    """Return value transformed according to trans.
+    """Return `value` transformed according to `trans`.
 
-    `trans` is a `dict` whose keys ``KEY`` should correspond to
-    functions `_transform_value_KEY` (hyphens in ``KEY`` converted to
-    underscores). `ctx` is the run context (`_RunContext`), used in
-    shell transformations.
+    `trans` is a transformation or a list of them, in any form
+    accepted by `_add_transforms`; an empty value means no
+    transformations. Each transformation is a `dict` whose keys
+    ``KEY`` should correspond to functions `_transform_value_KEY`
+    (hyphens in ``KEY`` converted to underscores), or another value,
+    treated as the value of ``set-value``. If `value` is a list, each
+    item is transformed separately. `ctx` is the run context
+    (`_RunContext`), used in shell transformations.
 
     Functions `_transform_value_KEY` should return the value intact if
     the transformation is not applicable to the type of the value.
+
+    Raises:
+        ValueError: If a transformation is unknown.
     """
     # print('_transform_value', repr(value), repr(trans))
     if not trans:
         return value
-    # Convert a dict to a list of single-item dicts
-    if isinstance(trans, dict):
-        trans = [dict([(key, val)]) for key, val in trans.items()]
-    # str or int is converted to a list containing the value
-    elif isinstance(trans, (str, int)):
-        trans = [trans]
+    trans = _add_transforms([], trans)
     # If value is a list, transform each item separately
     if isinstance(value, list):
         return [_transform_value(item, trans, ctx) for item in value]

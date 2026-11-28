@@ -4202,3 +4202,28 @@ def test_cmdline_shell_tmpdir_env(tmpdir):
     }])
     assert len(testcases) == 2
     _check_testcases(testcases, tmpdir)
+
+
+@pytest.mark.parametrize('output', [
+    {'stdout': 'a\n', 'transform-actual': None},
+    {'stdout': {'value': 'a\n', 'transform-actual': None}},
+    {'stdout': [{'transform-actual': None}, 'a\n']},
+])
+def test_null_transform_actual(output, tmpdir):
+    """Test that a null transform-actual is ignored."""
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo a'},
+        'output': output,
+    }])
+    assert len(testcases) == 1
+    _check_testcases(testcases, tmpdir)
+
+
+def test_empty_transform_expected(tmpdir):
+    """Test that an empty transform-expected is not taken as a test."""
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo a'},
+        'output': {'stdout': [{'transform-expected': {}}, 'a\n']},
+    }])
+    assert len(testcases) == 1
+    _check_testcases(testcases, tmpdir)
