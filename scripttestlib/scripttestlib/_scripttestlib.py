@@ -695,6 +695,13 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         if 'transform' in tc:
             name_format = name_format.replace('}:', '}:{transnum:d}:')
         # print('name_format', name_format)
+        # Convert files: {FILE: ...} to file:FILE before merging with
+        # the default output (converted in the same way), so that a
+        # value for a file in the test case overrides the default
+        # specified in the other way
+        tc_output = get_output_value(tc)
+        if tc_output is not None:
+            _convert_files_dict(tc_output, 'output')
         # print(tcnum, inputs)
         subcases = []
         tcname = tc.get('name') or ''
@@ -707,8 +714,7 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
             for key, check_func in _input_value_checks.items():
                 if key in input_:
                     check_func(input_[key])
-            output = get_value(default_output, get_output_value(tc))
-            _convert_files_dict(output, 'output')
+            output = get_value(default_output, tc_output)
             _check_testcase_keys(output, 'output')
             input_output = [(input_, output)]
             if 'transform' in tc:
@@ -1078,6 +1084,12 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                     if defaults == {}:
                         defaults = {'input': {}, 'output': {}}
                         # print('Clear defaults')
+                    # Convert files: {FILE: ...} to file:FILE, as in
+                    # test cases
+                    for key, value in (('input', defaults.get('input')),
+                                       ('output', get_output_value(defaults))):
+                        if value is not None:
+                            _convert_files_dict(value, key)
                     # print(default_input, end=' -> ')
                     default_input = dict_deep_update(
                         default_input, defaults.get('input'))

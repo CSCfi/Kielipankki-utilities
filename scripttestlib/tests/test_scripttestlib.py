@@ -4285,6 +4285,32 @@ def test_defs_ignored(tmpdir):
     _check_testcases(testcases, tmpdir)
 
 
+@pytest.mark.parametrize('default_input, input_, expected', [
+    ({'files': {'in.txt': 'a\n'}}, {}, 'a\n'),
+    ({'file:in.txt': 'a\n'}, {'files': {'in.txt': 'b\n'}}, 'b\n'),
+    ({'files': {'in.txt': 'a\n'}}, {'file:in.txt': 'b\n'}, 'b\n'),
+])
+def test_default_input_files(default_input, input_, expected, tmpdir):
+    """Test input files in default input, overridden in a test case."""
+    testcases = _expand_value_testcases([
+        {'defaults': {'input': {'cmdline': 'cat in.txt', **default_input}}},
+        {'input': input_, 'output': {'stdout': expected}},
+    ])
+    assert len(testcases) == 1
+    _check_testcases(testcases, tmpdir)
+
+
+def test_default_output_files(tmpdir):
+    """Test output files in default output, overridden in a test case."""
+    testcases = _expand_value_testcases([
+        {'defaults': {'output': {'files': {'out.txt': 'a\n'}}}},
+        {'input': {'cmdline': 'sh -c "echo b > out.txt"'},
+         'output': {'file:out.txt': 'b\n'}},
+    ])
+    assert len(testcases) == 1
+    _check_testcases(testcases, tmpdir)
+
+
 def test_input_shell_timeout_cached(tmpdir):
     """Test that a timeout of an input shell command is cached."""
     testcases = _expand_value_testcases([{
