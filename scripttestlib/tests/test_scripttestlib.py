@@ -4274,6 +4274,17 @@ def test_grouped_transforms_input_list_names():
         for inputnum in (1, 2) for transnum in (1, 2)]
 
 
+def test_defs_ignored(tmpdir):
+    """Test that "defs" in input, output and transform is ignored."""
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo a', 'defs': [{'x': 1}, {'y': 2}]},
+        'output': {'stdout': 'a\n', 'defs': {'x': 1}},
+        'transform': [{'defs': [{'x': 1}]}],
+    }])
+    assert len(testcases) == 1
+    _check_testcases(testcases, tmpdir)
+
+
 def test_input_shell_timeout_cached(tmpdir):
     """Test that a timeout of an input shell command is cached."""
     testcases = _expand_value_testcases([{

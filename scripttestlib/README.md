@@ -336,12 +336,13 @@ test case:
         stage) and with the environment variables specified in
         `envvars`.
 
-    For all keys except `name`, `args`, `shell`, `encoding`, `timeout`
-    and `transform`, the value for the key may be a list of values of
-    the indicated type, in which case separate tests are generated for
-    each combination of list items. For example, `{cmdline: [c1, c2], stdin: [s1, s2]}`
-    corresponds to inputs `[{cmdline: c1, stdin: s1}, {cmdline: c1,
-    stdin: s2}, {cmdline: c2, stdin: s1}, {cmdline: c2, stdin: s2}]`
+    For all keys except `name`, `args`, `shell`, `encoding`,
+    `timeout`, `transform` and `defs`, the value for the key may be a
+    list of values of the indicated type, in which case separate tests
+    are generated for each combination of list items. For example,
+    `{cmdline: [c1, c2], stdin: [s1, s2]}` corresponds to inputs
+    `[{cmdline: c1, stdin: s1}, {cmdline: c1, stdin: s2}, {cmdline:
+    c2, stdin: s1}, {cmdline: c2, stdin: s2}]`
 
 -   `output`: Expected output for the test and options transforming
     the output:
@@ -636,7 +637,9 @@ items defining reusable values with YAML anchors (`&`*anchor*) that
 can be referenced to elsewhere via alias nodes (`*`*anchor*). These
 items consist of a mapping with a single key `defs`,
 whose value is sequence of items with YAML anchors. Alternatively, a
-test case itself may contain `defs` with similar content.
+test case itself, its `input` and `output` and the items of grouped
+transformations may contain `defs` with similar content; `defs` is
+otherwise ignored.
 
 For example:
 

@@ -592,6 +592,7 @@ _input_unexpanded_keys = frozenset({
     'transform',
     'timeout',
     'encoding',
+    'defs',
 })
 
 # Functions for checking the values of input keys
@@ -820,8 +821,9 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         result = []
         subcases = []
         for key, expected_vals in sorted(output.items()):
-            # Transformations are handled below
-            if key.startswith('transform'):
+            # Transformations are handled below; reusable definitions
+            # are not output items
+            if key.startswith('transform') or key == 'defs':
                 continue
             if expected_vals is None and not key.startswith('file:'):
                 expected_vals = ['']
@@ -962,10 +964,13 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         # print('add_transform_group', result, transform_group)
         # transform_group is a dict that may contain keys "input",
         # "output-expected" (alias "output"), "output-actual", "name"
+        # and "defs" (ignored)
         _check_testcase_keys(transform_group, 'transform')
         for transform_top_name, transform_top in transform_group.items():
             if transform_top_name == 'name':
                 result.append(transform_top)
+                continue
+            if transform_top_name == 'defs':
                 continue
             # target_top is "input" or "output"
             target_top, _, kind = transform_top_name.partition('-')
