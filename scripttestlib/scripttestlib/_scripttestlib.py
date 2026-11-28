@@ -615,18 +615,30 @@ def _check_testcase_keys(obj, branch=None):
     variable above. If `branch` is `None`, treat `obj` as a complete
     testcase and check the top-level keys.
     """
+    where = 'test case ' + ('top level' if branch is None else f'"{branch}"')
     obj_keys = obj.keys()
     if branch is None:
         unknown = set(obj_keys) - _allowed_keys_top
-        branch = 'top level'
     else:
         unknown = set(key for key in obj_keys
                       if not _allowed_keys_re[branch].fullmatch(key))
-        branch = f'"{branch}"'
+    _check_unknown_keys(unknown, where)
+
+
+def _check_unknown_keys(unknown: set[str], where: str) -> None:
+    """Raise `ValueError` if `unknown` is not empty.
+
+    Args:
+        unknown: The unknown keys found
+        where: Where the keys were found, for the error message
+
+    Raises:
+        ValueError: If `unknown` is not empty.
+    """
     if unknown:
         pl = 's' if len(unknown) > 1 else ''
-        raise ValueError(f'Unrecognized key{pl} in test case {branch}: '
-                         + ', '.join(unknown))
+        raise ValueError(f'Unrecognized key{pl} in {where}: '
+                         + ', '.join(sorted(unknown)))
 
 
 def expand_testcases(fname_testcases_dictlist, granularity=None):
@@ -1218,11 +1230,8 @@ def _get_expected_value_kind(value: dict[str, Any]) -> str:
     """
     keys = set(value.keys())
     if 'value' in value:
-        unknown = keys - _expected_value_keys
-        if unknown:
-            raise ValueError(
-                'Unrecognized keys in an expected value with "value": '
-                + ', '.join(sorted(unknown)))
+        _check_unknown_keys(keys - _expected_value_keys,
+                            'an expected value with "value"')
         if 'test' in value:
             _canonical_test_name(value['test'])
         return 'value'

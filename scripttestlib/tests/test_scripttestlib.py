@@ -3734,7 +3734,7 @@ def test_add_output_test_replace(tmpdir, monkeypatch):
 
 
 @pytest.mark.parametrize('expected, error', [
-    ({'value': 'b', 'tset': 'contains'}, 'Unrecognized keys.*tset'),
+    ({'value': 'b', 'tset': 'contains'}, 'Unrecognized key.*tset'),
     ({'value': 'b', 'test': 'contain'}, 'Unknown test "contain"'),
     ({'regex': 'x', 'transform-actual': {'append': 'x'}},
      'Expected value transformations .* mixed with other keys: regex'),
