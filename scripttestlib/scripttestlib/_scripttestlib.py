@@ -583,6 +583,23 @@ _allowed_keys = {
 # Keys allowed in top level
 _allowed_keys_top = set(_allowed_keys.keys())
 
+# Input keys whose list values are not expanded to separate inputs
+# (see expand_testcases)
+_input_unexpanded_keys = frozenset({
+    'name',
+    'args',
+    'shell',
+    'transform',
+    'timeout',
+    'encoding',
+})
+
+# Functions for checking the values of input keys
+_input_value_checks: dict[str, Callable[[Any], Any]] = {
+    'timeout': _check_timeout,
+    'encoding': _check_encoding,
+}
+
 # Keys allowed on the second level: regular expressions based on
 # _allowed_keys
 _allowed_keys_re = dict((key, re.compile('|'.join(vals)))
@@ -686,10 +703,9 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
             inputname = (input_ or {}).get('name') or ''
             input_ = get_value(default_input, input_)
             _check_testcase_keys(input_, 'input')
-            if 'timeout' in input_:
-                _check_timeout(input_['timeout'])
-            if 'encoding' in input_:
-                _check_encoding(input_['encoding'])
+            for key, check_func in _input_value_checks.items():
+                if key in input_:
+                    check_func(input_[key])
             output = get_value(default_output, get_output_value(tc))
             _convert_files_dict(output, 'output')
             _check_testcase_keys(output, 'output')
@@ -726,9 +742,6 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         `[{cmdline: c1, stdin: s1}, {cmdline: c1, stdin: s2},
         {cmdline: c2, stdin: s1}, {cmdline: c2, stdin: s2}]`.
         """
-        # The keys whose values are not expanded
-        exclude_keys = {
-            'name', 'args', 'shell', 'transform', 'timeout', 'encoding'}
         expanded = []
         for input_ in inputs:
             # input_ may be None (no input or a null item in a list of
@@ -739,7 +752,8 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
             # Keys whose values should be expanded
             expand_keys = [
                 key for key, val in input_.items()
-                if key not in exclude_keys and isinstance(val, list)]
+                if key not in _input_unexpanded_keys
+                and isinstance(val, list)]
             if expand_keys:
                 expanded.extend(expand_input(input_, expand_keys))
             else:
