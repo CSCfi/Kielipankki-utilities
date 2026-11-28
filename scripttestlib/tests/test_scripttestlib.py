@@ -4244,6 +4244,22 @@ def test_failed_run_not_cached(tmpdir):
             run('t', {'cmdline': ''}, str(tmpdir))
 
 
+def test_file_transforms_not_applied_to_preceding(tmpdir):
+    """Test that file-specific transformations apply only to later tests."""
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo a'},
+        'output': {'stdout': [
+            {'not-contains': 'X'},
+            'a\n',
+            {'transform-actual': {'append': 'X'}},
+            {'contains': 'X'},
+            'a\nX',
+        ]},
+    }])
+    assert len(testcases) == 4
+    _check_testcases(testcases, tmpdir)
+
+
 def test_input_shell_timeout_cached(tmpdir):
     """Test that a timeout of an input shell command is cached."""
     testcases = _expand_value_testcases([{

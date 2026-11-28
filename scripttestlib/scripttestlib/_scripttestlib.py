@@ -854,9 +854,13 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                         subcases.append((item_descr, input_, key, exp_output))
                     elif kind == 'transforms':
                         # File-specific transformations are appended to the
-                        # global ones for all subsequent tests for this file
-                        _add_transforms(expected_trans, exp_trans)
-                        _add_transforms(actual_trans, act_trans)
+                        # global ones for all subsequent tests for this
+                        # file; new lists, as the previous ones may be
+                        # referred to by the preceding tests
+                        expected_trans = _add_transforms(
+                            expected_trans.copy(), exp_trans)
+                        actual_trans = _add_transforms(
+                            actual_trans.copy(), act_trans)
                     else:
                         for test_num, (test, exp_vals) in enumerate(
                                 _get_expected_value_tests(expected_val),
