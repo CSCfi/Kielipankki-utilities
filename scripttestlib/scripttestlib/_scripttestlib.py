@@ -674,6 +674,9 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
         # Name format depends on whether the input is a list or not
         name_format = ('{fname} {num:d}: {name}' if len(inputs) == 1
                        else '{fname} {num:d}.{inputnum:d}: {name}')
+        if 'transform' in tc:
+            name_format = name_format.replace('}:', '}:{transnum:d}:')
+        # print('name_format', name_format)
         # print(tcnum, inputs)
         subcases = []
         tcname = tc.get('name') or ''
@@ -695,8 +698,6 @@ def expand_testcases(fname_testcases_dictlist, granularity=None):
                 # Expand grouped transformations
                 input_output = expand_grouped_transforms(
                     input_output, tc['transform'])
-                name_format = name_format.replace('}:', '}:{transnum:d}:')
-            # print('name_format', name_format)
             for trnum, input_output_item in enumerate(input_output):
                 real_input, real_output = input_output_item[0:2]
                 transname = (

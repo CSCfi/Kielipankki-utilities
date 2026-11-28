@@ -4260,6 +4260,20 @@ def test_file_transforms_not_applied_to_preceding(tmpdir):
     _check_testcases(testcases, tmpdir)
 
 
+def test_grouped_transforms_input_list_names():
+    """Test test names with a list of inputs and grouped transformations."""
+    testcases = _expand_value_testcases([{
+        'name': 'T',
+        'input': [{'cmdline': 'echo a'}, {'cmdline': 'echo b'}],
+        'output': {'returncode': 0},
+        'transform': [{}, {'input': {'cmdline': {'append': ' c'}}}],
+    }])
+    assert [testcase[0] for testcase in testcases] == [
+        f'fname 1.{inputnum}:{transnum}: T (transform {transnum}):'
+        ' returncode'
+        for inputnum in (1, 2) for transnum in (1, 2)]
+
+
 def test_input_shell_timeout_cached(tmpdir):
     """Test that a timeout of an input shell command is cached."""
     testcases = _expand_value_testcases([{
