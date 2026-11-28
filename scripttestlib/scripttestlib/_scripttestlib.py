@@ -1801,11 +1801,12 @@ def _make_re_flags(flags: str | list[str] | None = '') -> int:
         name = name.strip()
         if name.startswith('re.'):
             name = name[3:]
-        flag = getattr(re, name, None) if name else None
-        if not isinstance(flag, re.RegexFlag):
+        try:
+            result |= re.RegexFlag[name]
+        except KeyError:
             raise ValueError(
-                f'Unknown regular expression flag "{name}" in "{flags}"')
-        result |= flag
+                f'Unknown regular expression flag "{name}" in "{flags}"'
+            ) from None
     return result
 
 
