@@ -4179,10 +4179,7 @@ def test_collect_testcases_sorted(tmpdir):
     ([None, {'stdin': 'b\n'}], 2),
 ])
 def test_default_input_only(input_, expected_count, tmpdir):
-    """Test that a test case without input uses the default input.
-
-    Such test cases previously generated no tests at all.
-    """
+    """Test that a test case without input uses the default input."""
     testcase = {
         'name': 'Default input',
         'output': {'stdout': {'regex': '^[ab]\n$'}},

@@ -95,7 +95,9 @@ with pytest's default import mode, the test modules and `conftest.py`
 files of different collections clash if they are run in a single
 pytest session. Running several collections in one session may work
 with `pytest --import-mode=importlib`, provided that the tests of the
-collections do not rely on importing modules from the package `tests`.
+collections do not rely on importing modules from the package `tests`
+or on being run in the directory of the collection (for example, by
+running programs as `./prog`).
 
 A test fails if running the program to be tested takes more than 60
 seconds, after which the program and its child processes are killed.
@@ -336,7 +338,9 @@ test case:
     input value (`str`) is generated as follows:
 
     -   `python`: the value returned by the Python 3 function whose
-        body is *val*; the function has no arguments.
+        body is *val*; the argument `value` of the function is `None`.
+        The Python regular expression module `re` is available for the
+        code; other modules need to be imported in the code.
     -   `shell`: the standard output produced by the shell command
         line *val*. The shell used is the default shell. The command
         line is executed in the temporary directory to which input and
@@ -401,9 +405,8 @@ test case:
     4. a list whose items may be any of the other: all tests must
        pass; or
 	5. a dict with `transform` (`transform-expected`) or
-       `transform-actual` or both
-       (but with no `value` and no other keys except `name`) for specifying
-       file-specific
+       `transform-actual` or both (but with no `value` and no other
+       keys except `name`) for specifying file-specific
        transformations to be applied to all subsequent tests for the
        file after global but before value-specific transformations;
        this makes sense only when the expected value is a list with
@@ -483,7 +486,9 @@ test case:
         directory containing the input and output files (`None` if the
         file *val* does not exist); *val* as FNAME for input files.
     -   `python`: the value returned by the Python 3 function whose
-        body is *val*; the function has no arguments.
+        body is *val*; the argument `value` of the function is `None`.
+        The Python regular expression module `re` is available for the
+        code; other modules need to be imported in the code.
     -   `shell`: the standard output produced by the shell command
         line *val*. The shell used is the default shell. The command
         line is executed in the temporary directory containing the
