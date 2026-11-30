@@ -99,11 +99,11 @@ collections do not rely on importing modules from the package `tests`.
 
 A test fails if running the program to be tested takes more than 60
 seconds, after which the program and its child processes are killed.
-The timeout can be changed with the pytest option
+The same limit applies to each shell command in transformations,
+values and tests. The timeout can be changed with the pytest option
 `--scripttest-timeout=`*SECONDS* (`0` for no timeout) and for an
 individual test with the input key `timeout` (see
-[below](#test-cases)). The option also limits the running time of each
-shell command in transformations, values and tests.
+[below](#test-cases)).
 
 ### Grouped test output
 
@@ -219,7 +219,8 @@ test case:
     -   `files`: a dict of input files with file names as keys and
         values as for `file:FNAME`. Both `files` and `file:FNAME` can
         be used, but each file must be specified only once.
-    -   `timeout`: the maximum running time of the program in
+    -   `timeout`: the maximum running time of the program and of
+        each shell command in values, transformations and tests in
         seconds, after which the test fails (a finite non-negative
         `int` or `float`; `0` for no timeout); overrides the value of
         the pytest option `--scripttest-timeout` (default: 60)

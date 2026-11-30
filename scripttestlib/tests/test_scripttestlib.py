@@ -3880,6 +3880,25 @@ def test_timeout_option(tmpdir, monkeypatch):
         check_program_run(*testcases[2], tmpdir=str(tmpdir))
 
 
+@pytest.mark.parametrize('timeout, error', [
+    (0.2, r'^Shell command timed out after 0.2 s: sleep'),
+    (0, None),
+])
+def test_timeout_input_shell(timeout, error, tmpdir, monkeypatch):
+    """Test that input "timeout" applies to shell commands."""
+    monkeypatch.setattr(_scripttestlib, '_option_scripttest_timeout', 0)
+    set_scripttest_timeout(0.1)
+    testcases = _expand_value_testcases([{
+        'input': {'cmdline': 'echo a', 'timeout': timeout},
+        'output': {'stdout': {'shell': 'sleep 0.4'}},
+    }])
+    if error:
+        with pytest.raises(pytest.fail.Exception, match=error):
+            check_program_run(*testcases[0], tmpdir=str(tmpdir))
+    else:
+        check_program_run(*testcases[0], tmpdir=str(tmpdir))
+
+
 @pytest.mark.parametrize('timeout', [-1, 'x', True, float('inf'),
                                      float('nan')])
 def test_invalid_timeout(timeout):

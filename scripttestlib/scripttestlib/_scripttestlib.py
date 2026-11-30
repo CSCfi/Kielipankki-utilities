@@ -128,11 +128,10 @@ def add_pytest_option_scripttest_timeout(parser: pytest.Parser) -> None:
         type=_parse_timeout_option, default=_default_scripttest_timeout,
         metavar='SECONDS',
         help=('Fail a scripttestlib test if running the program to be'
-              ' tested takes more than SECONDS seconds, unless overridden'
-              ' with "timeout" in the test input; also limit the'
-              ' running time of shell commands in transformations,'
-              ' values and tests; 0 for no timeout'
-              ' (default: %(default)s).')
+              ' tested or a shell command in transformations, values'
+              ' or tests takes more than SECONDS seconds, unless'
+              ' overridden with "timeout" in the test input; 0 for no'
+              ' timeout (default: %(default)s).')
         )
 
 
@@ -1293,9 +1292,12 @@ class _RunContext:
             files
         env: The environment variables; `None` for those of the
             current process
+        timeout: The timeout in seconds for the program run and for
+            each shell command; 0 for no timeout
     """
     tmpdir: str
     env: dict[str, str] | None
+    timeout: float
 
 
 class ProgramRunner:
@@ -1369,7 +1371,8 @@ class ProgramRunner:
                 # Complete command line
                 cmdline = _make_value(
                     input_['cmdline'], 'transform',
-                    _RunContext(tmpdir=None, env=None))
+                    _RunContext(tmpdir=None, env=None,
+                                timeout=_get_timeout()))
                 if not cmdline:
                     raise ValueError('Empty cmdline in test "' + name + '"')
                 if shell:
@@ -1468,16 +1471,16 @@ class ProgramRunner:
         cls._input = (deepcopy(input_), progpath)
         # print(input_, expected)
         prog, args, shell = get_prog_args(input_)
-        ctx = _RunContext(tmpdir=tmpdir, env=make_env(input_))
-        stdin = create_files(input_, ctx)
         timeout = input_.get('timeout')
-        if timeout is None:
-            timeout = _get_timeout()
+        ctx = _RunContext(
+            tmpdir=tmpdir, env=make_env(input_),
+            timeout=_get_timeout() if timeout is None else timeout)
+        stdin = create_files(input_, ctx)
         # Run the command
         # print('running', args)
         try:
             stdout, stderr, returncode = _run_process(
-                args, stdin, ctx, shell=shell, timeout=timeout)
+                args, stdin, ctx, shell=shell)
         except _ProgramTimeout as e:
             cmd = args if isinstance(args, str) else shlex.join(args)
             cls._output = cls._Output({}, ctx, timed_out=f'{e}: {cmd}')
@@ -1999,13 +2002,11 @@ def _exec_shell(code, stdin, ctx):
     """Execute shell `code` with `stdin` input in run context `ctx`.
 
     Run `code` in ``ctx.tmpdir`` with environment ``ctx.env``. Fail
-    the test if `code` does not finish within the timeout specified
-    with --scripttest-timeout.
+    the test if `code` does not finish within ``ctx.timeout``.
     """
     # print('_exec_shell', code, stdin, ctx)
     try:
-        result = _run_process(code, stdin, ctx, shell=True,
-                              timeout=_get_timeout())
+        result = _run_process(code, stdin, ctx, shell=True)
     except _ProgramTimeout as e:
         pytest.fail(f'Shell command {e}: {code}', pytrace=False)
     # print('->', result)
@@ -2026,7 +2027,6 @@ def _run_process(
         ctx: _RunContext,
         *,
         shell: bool = False,
-        timeout: float | None = None,
 ) -> tuple[str, str, int]:
     """Run a process with input `stdin`, return its output and return code.
 
@@ -2041,28 +2041,27 @@ def _run_process(
         args: The program and its arguments (a list), or a command
             line for the shell (a string) if `shell` is `True`
         stdin: Standard input for the process, encoded in UTF-8
-        ctx: The run context: the working directory and the
-            environment variables
+        ctx: The run context: the working directory, the environment
+            variables and the timeout (0 for no timeout)
         shell: Whether to run `args` with the shell
-        timeout: Timeout in seconds; 0 or `None` for no timeout
 
     Returns:
         A tuple (stdout, stderr, returncode).
 
     Raises:
         _ProgramTimeout: If the process does not finish within
-            `timeout` seconds.
+            ``ctx.timeout`` seconds.
     """
     proc = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, shell=shell,
                  cwd=ctx.tmpdir, env=ctx.env, start_new_session=True)
     try:
         stdout, stderr = proc.communicate(stdin.encode('utf-8'),
-                                          timeout=timeout or None)
+                                          timeout=ctx.timeout or None)
     except TimeoutExpired:
         _kill_process_group(proc)
         # Wait for the process and close the pipes
         proc.communicate()
-        raise _ProgramTimeout(timeout) from None
+        raise _ProgramTimeout(ctx.timeout) from None
     except BaseException:
         _kill_process_group(proc)
         proc.wait()
