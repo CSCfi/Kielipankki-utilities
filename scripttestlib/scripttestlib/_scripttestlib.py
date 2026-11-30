@@ -37,6 +37,7 @@ import weakref
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from copy import deepcopy
+from dataclasses import dataclass
 from itertools import product
 from subprocess import Popen, PIPE, TimeoutExpired
 from types import ModuleType
@@ -1280,6 +1281,23 @@ def add_output_test(name: str, test_fn: Callable[[Any, Any], Any]) -> None:
     _assert_funcs[canonical_name] = assert_func
 
 
+@dataclass(frozen=True)
+class _RunContext:
+    """The context of a program run for files and shell commands.
+
+    Shell commands in values, transformations and tests are run in the
+    same context as the program to be tested.
+
+    Attributes:
+        tmpdir: The working directory, containing the input and output
+            files
+        env: The environment variables; `None` for those of the
+            current process
+    """
+    tmpdir: str
+    env: dict[str, str] | None
+
+
 class ProgramRunner:
 
     """
@@ -1295,32 +1313,34 @@ class ProgramRunner:
         Class wrapping the output of a program run
         """
 
-        def __init__(self, val, tmpdir='', env=None, timed_out=None):
-            """Initialize with the dict `val`, files in `tmpdir`, env `env`.
+        def __init__(self, val, ctx: _RunContext,
+                     timed_out: str | None = None) -> None:
+            """Initialize with the dict `val` and run context `ctx`.
 
-            If the program run timed out, `timed_out` is a message
-            describing it; otherwise `None`.
+            Output files are read from ``ctx.tmpdir``; `ctx` is also
+            used for shell commands in tests. If the program run timed
+            out, `timed_out` is a message describing it; otherwise
+            `None`.
             """
             super().__init__()
             if isinstance(val, dict):
                 self.update(val)
-            # print('_Output', val, tmpdir, env)
-            self.tmpdir = tmpdir
-            self.env = env
+            # print('_Output', val, ctx)
+            self.ctx = ctx
             self.timed_out = timed_out
 
         def get(self, key, default=None):
             """Like dict.get, but with special treatment of keys "file:FNAME"
 
             If `key` is of the form "file:FNAME", return the content
-            of the file ``FNAME`` in `self.tmpdir`, or `None` if
+            of the file ``FNAME`` in ``self.ctx.tmpdir``, or `None` if
             ``FNAME`` does not exist.
             """
             if key in self:
                 return self[key]
             elif key.startswith('file:'):
                 return _get_file_content(key.split(':', maxsplit=1)[1],
-                                         self.tmpdir)
+                                         self.ctx.tmpdir)
             return default
 
     @classmethod
@@ -1347,7 +1367,9 @@ class ProgramRunner:
             shell = input_.get('shell', False)
             if 'cmdline' in input_:
                 # Complete command line
-                cmdline = _make_value(input_['cmdline'], 'transform')
+                cmdline = _make_value(
+                    input_['cmdline'], 'transform',
+                    _RunContext(tmpdir=None, env=None))
                 if not cmdline:
                     raise ValueError('Empty cmdline in test "' + name + '"')
                 if shell:
@@ -1416,10 +1438,10 @@ class ProgramRunner:
                 env[var] = env[var].replace('$$', '$')
             return env
 
-        def create_files(input_, tmpdir, env):
+        def create_files(input_, ctx):
             input_trans = input_.get('transform', [])
-            stdin = (_make_value(input_.get('stdin', ''), 'transform',
-                                 input_trans, tmpdir, env)
+            stdin = (_make_value(input_.get('stdin', ''), 'transform', ctx,
+                                 input_trans)
                      .encode('UTF-8'))
             # Create input files
             for key, value in input_.items():
@@ -1427,15 +1449,15 @@ class ProgramRunner:
                     fname = key.split(':', maxsplit=1)[1]
                     dirname = os.path.dirname(fname)
                     if dirname:
-                        os.makedirs(os.path.join(tmpdir, dirname),
+                        os.makedirs(os.path.join(ctx.tmpdir, dirname),
                                     exist_ok=True)
                     # print('create_files 0', key, value)
-                    value = _make_value(value, 'transform', input_trans,
-                                        tmpdir, env)
+                    value = _make_value(value, 'transform', ctx,
+                                        input_trans)
                     # print('create_files 1', key, value)
                     if value is not None:
                         # No newline translation, so that CRLF is kept
-                        with open(os.path.join(tmpdir, fname), 'w',
+                        with open(os.path.join(ctx.tmpdir, fname), 'w',
                                   encoding='utf-8', newline='') as f:
                             f.write(value)
             return stdin
@@ -1447,8 +1469,8 @@ class ProgramRunner:
         cls._input = (deepcopy(input_), progpath)
         # print(input_, expected)
         prog, args, shell = get_prog_args(input_)
-        env = make_env(input_)
-        stdin = create_files(input_, tmpdir, env)
+        ctx = _RunContext(tmpdir=tmpdir, env=make_env(input_))
+        stdin = create_files(input_, ctx)
         timeout = input_.get('timeout')
         if timeout is None:
             timeout = _get_timeout()
@@ -1456,18 +1478,16 @@ class ProgramRunner:
         # print('running', args)
         try:
             stdout, stderr, returncode = _run_process(
-                args, stdin, shell=shell, cwd=tmpdir, env=env,
-                timeout=timeout)
+                args, stdin, ctx, shell=shell, timeout=timeout)
         except _ProgramTimeout as e:
             cmd = args if isinstance(args, str) else shlex.join(args)
-            cls._output = cls._Output(
-                {}, tmpdir=tmpdir, env=env, timed_out=f'{e}: {cmd}')
+            cls._output = cls._Output({}, ctx, timed_out=f'{e}: {cmd}')
             return cls._output
         cls._output = cls._Output({
             'stdout': stdout.decode('UTF-8'),
             'stderr': stderr.decode('UTF-8'),
             'returncode': returncode,
-        }, tmpdir=tmpdir, env=env)
+        }, ctx)
         return cls._output
 
 
@@ -1542,19 +1562,20 @@ def _get_file_content(fname, dir_):
     return value
 
 
-def _make_value(value, trans_key, global_trans=None, tmpdir=None, env=None,
+def _make_value(value, trans_key, ctx, global_trans=None,
                 actual_value=None):
     """Apply possible transformations to value.
 
     value is the literal value or a dict containing key "value" and
     possible transformations. trans_key is the key in value dict whose
-    transformations should be retrieved. global_trans is a dictionary
+    transformations should be retrieved. ctx is the run context
+    (_RunContext), used when the value of "value" is a dict with key
+    "shell" and in shell transformations. global_trans is a dictionary
     of global transformations (affecting all inputs or outputs) to be
     applied before the local ones. actual_value overrides value: it is
     used when processing actual values, whose transformations are
     defined in the expected value (as actual values cannot be present in
-    the test case). tmpdir and env are used when the value of "value" is
-    a dict with key "shell".
+    the test case).
     """
     # print('_make_value', repr(value), trans_key, global_trans,
     #       repr(actual_value))
@@ -1569,26 +1590,25 @@ def _make_value(value, trans_key, global_trans=None, tmpdir=None, env=None,
         else:
             trans_value = value.get('value')
         trans_value = _handle_special_value(
-            trans_value, 'input', tmpdir, env, ['python', 'shell'])
+            trans_value, 'input', ctx, ['python', 'shell'])
     elif actual_value is not None:
         trans_value = actual_value
     else:
         trans_value = value
     # print('_make_value before transform', repr(trans_value))
-    trans_value = _transform_value(trans_value, global_trans, tmpdir, env)
-    trans_value = _transform_value(trans_value, trans, tmpdir, env)
+    trans_value = _transform_value(trans_value, global_trans, ctx)
+    trans_value = _transform_value(trans_value, trans, ctx)
     # print('_make_value after transform', repr(trans_value))
     return trans_value
 
 
-def _transform_value(value, trans, tmpdir=None, env=None):
+def _transform_value(value, trans, ctx):
     """Return value transformed according to trans.
 
     `trans` is a `dict` whose keys ``KEY`` should correspond to
     functions `_transform_value_KEY` (hyphens in ``KEY`` converted to
-    underscores). `tmpdir` is the directory containing output files,
-    `env` a dict containing environment variables (may be used in
-    shell transformations).
+    underscores). `ctx` is the run context (`_RunContext`), used in
+    shell transformations.
 
     Functions `_transform_value_KEY` should return the value intact if
     the transformation is not applicable to the type of the value.
@@ -1604,7 +1624,7 @@ def _transform_value(value, trans, tmpdir=None, env=None):
         trans = [trans]
     # If value is a list, transform each item separately
     if isinstance(value, list):
-        return [_transform_value(item, trans, tmpdir, env) for item in value]
+        return [_transform_value(item, trans, ctx) for item in value]
     for transitem in trans:
         # If the transformation item is not a dict, treat the value as
         # the complete new value
@@ -1617,7 +1637,7 @@ def _transform_value(value, trans, tmpdir=None, env=None):
                                       + transname.replace('-', '_')]
             except KeyError as e:
                 raise ValueError('Unknown transformation "' + transname + '"')
-            value = transfunc(value, transval, tmpdir=tmpdir, env=env)
+            value = transfunc(value, transval, ctx=ctx)
     # print('->', repr(value))
     return value
 
@@ -1634,20 +1654,19 @@ def _check_output(name, output, outputitem, expected):
     """
     actual = output.get(outputitem)
     # print('_check_output', name, output, outputitem, expected, actual)
-    tmpdir = output.tmpdir
-    env = output.env
-    exp_val = _transform_value(_get_expected_value(expected, tmpdir, env),
-                               _get_expected_transforms(expected),
-                               tmpdir, env)
+    ctx = output.ctx
+    exp_val = _transform_value(
+        _get_expected_value(expected, ctx),
+        _get_expected_transforms(expected), ctx)
     act_val = _transform_value(
-        actual, expected.get('transform-actual'), tmpdir, env)
+        actual, expected.get('transform-actual'), ctx)
     # print('_check_output', repr(expected), repr(actual),
     #       repr(exp_val), repr(act_val))
     _assert(expected.get('test'), exp_val, act_val, name,
-            opts=expected.get('test-opts'), tmpdir=tmpdir, env=env)
+            opts=expected.get('test-opts'), ctx=ctx)
 
 
-def _get_expected_value(expected, tmpdir, env):
+def _get_expected_value(expected, ctx):
     """Get expected value from `expected`.
 
     If `expected` is not a `dict`, return it as is.
@@ -1659,11 +1678,13 @@ def _get_expected_value(expected, tmpdir, env):
       value of the function whose body is the value.
     - 'shell': Return the content written to stdout by the shell
       command line in the value.
+
+    `ctx` is the run context (`_RunContext`).
     """
-    return _handle_special_value(expected.get('value'), 'expected', tmpdir, env)
+    return _handle_special_value(expected.get('value'), 'expected', ctx)
 
 
-def _handle_special_value(value, value_type, tmpdir, env, supported_keys=None):
+def _handle_special_value(value, value_type, ctx, supported_keys=None):
     """Handle possible `dict` in `value`.
 
     If `value` is not a `dict`, return it as is.
@@ -1676,9 +1697,10 @@ def _handle_special_value(value, value_type, tmpdir, env, supported_keys=None):
     - 'shell': Return the content written to stdout by the shell
       command line in the value.
 
-    `value_type` is used in error messages (e.g. "expected").
-    `supported_keys` is a list of supported keys; default: `['file',
-    'python', 'shell']`.
+    `value_type` is used in error messages (e.g. "expected"). `ctx`
+    is the run context (`_RunContext`), whose `tmpdir` contains the
+    file and in which the shell command is run. `supported_keys` is a
+    list of supported keys; default: ``['file', 'python', 'shell']``.
     """
     if isinstance(value, dict):
         if len(value) != 1:
@@ -1694,9 +1716,9 @@ def _handle_special_value(value, value_type, tmpdir, env, supported_keys=None):
         if 'python' in value:
             return _exec_python_func(value['python'], None)
         elif 'shell' in value:
-            return _exec_shell(value['shell'], '', tmpdir=tmpdir, env=env)[0]
+            return _exec_shell(value['shell'], '', ctx)[0]
         elif 'file' in value:
-            return _get_file_content(value['file'], tmpdir)
+            return _get_file_content(value['file'], ctx.tmpdir)
     return value
 
 
@@ -1791,8 +1813,8 @@ def _assert(test_name, expected, actual, item_descr, **kwargs):
 # functions but it shows up in pytest traceback providing more information on
 # the exact test within a single test case. **kwargs is used to pass
 # information to functions that is not needed by all: 'opts' may be used to
-# pass options to the function, such as regular expression flags, 'tmpdir'
-# temporary directory and 'env' environment variables.
+# pass options to the function, such as regular expression flags, and 'ctx'
+# the run context (_RunContext) for shell commands.
 
 def _assert_equal(exp, val, item_descr, **kwargs):
     # This order or values makes the pytest value diff more natural
@@ -1836,8 +1858,7 @@ def _assert_python(exp, val, item_descr, **kwargs):
     assert bool(_exec_python_func(exp, val)) == True
 
 def _assert_shell(exp, val, item_descr, **kwargs):
-    assert _exec_shell(
-        exp, val, tmpdir=kwargs.get('tmpdir'), env=kwargs.get('env'))[2] == 0
+    assert _exec_shell(exp, val, kwargs['ctx'])[2] == 0
 
 
 # Assertion functions by canonical test name (as returned by
@@ -1956,8 +1977,7 @@ def _transform_value_shell(value, code, **kwargs):
     if value is None:
         return value
     valuetype = type(value)
-    value = _exec_shell(code, str(value), tmpdir=kwargs.get('tmpdir'),
-                        env=kwargs.get('env'))[0]
+    value = _exec_shell(code, str(value), kwargs['ctx'])[0]
     return valuetype(value)
 
 
@@ -1976,16 +1996,17 @@ def _exec_python_func(code, value):
     return namespace['func'](value)
 
 
-def _exec_shell(code, stdin, tmpdir=None, env=None):
-    """Execute shell `code` with `stdin` input in `tmpdir` with env `env`.
+def _exec_shell(code, stdin, ctx):
+    """Execute shell `code` with `stdin` input in run context `ctx`.
 
-    Fail the test if `code` does not finish within the timeout
-    specified with --scripttest-timeout.
+    Run `code` in ``ctx.tmpdir`` with environment ``ctx.env``. Fail
+    the test if `code` does not finish within the timeout specified
+    with --scripttest-timeout.
     """
-    # print('_exec_shell', code, stdin, tmpdir, env)
+    # print('_exec_shell', code, stdin, ctx)
     try:
         stdout, stderr, returncode = _run_process(
-            code, stdin.encode('UTF-8'), shell=True, cwd=tmpdir, env=env,
+            code, stdin.encode('UTF-8'), ctx, shell=True,
             timeout=_get_timeout())
     except _ProgramTimeout as e:
         pytest.fail(f'Shell command {e}: {code}', pytrace=False)
@@ -2004,10 +2025,9 @@ class _ProgramTimeout(Exception):
 def _run_process(
         args: str | Sequence[str],
         stdin: bytes,
+        ctx: _RunContext,
         *,
         shell: bool = False,
-        cwd: str | None = None,
-        env: dict[str, str] | None = None,
         timeout: float | None = None,
 ) -> tuple[bytes, bytes, int]:
     """Run a process with input `stdin`, return its output and return code.
@@ -2023,10 +2043,9 @@ def _run_process(
         args: The program and its arguments (a list), or a command
             line for the shell (a string) if `shell` is `True`
         stdin: Standard input for the process
+        ctx: The run context: the working directory and the
+            environment variables
         shell: Whether to run `args` with the shell
-        cwd: The working directory for the process
-        env: The environment variables for the process; if `None`,
-            those of the current process
         timeout: Timeout in seconds; 0 or `None` for no timeout
 
     Returns:
@@ -2037,7 +2056,7 @@ def _run_process(
             `timeout` seconds.
     """
     proc = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, shell=shell,
-                 cwd=cwd, env=env, start_new_session=True)
+                 cwd=ctx.tmpdir, env=ctx.env, start_new_session=True)
     try:
         stdout, stderr = proc.communicate(stdin, timeout=timeout or None)
     except TimeoutExpired:
