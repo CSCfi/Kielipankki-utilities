@@ -1440,9 +1440,8 @@ class ProgramRunner:
 
         def create_files(input_, ctx):
             input_trans = input_.get('transform', [])
-            stdin = (_make_value(input_.get('stdin', ''), 'transform', ctx,
-                                 input_trans)
-                     .encode('UTF-8'))
+            stdin = _make_value(input_.get('stdin', ''), 'transform', ctx,
+                                input_trans)
             # Create input files
             for key, value in input_.items():
                 if key.startswith('file:'):
@@ -1484,8 +1483,8 @@ class ProgramRunner:
             cls._output = cls._Output({}, ctx, timed_out=f'{e}: {cmd}')
             return cls._output
         cls._output = cls._Output({
-            'stdout': stdout.decode('UTF-8'),
-            'stderr': stderr.decode('UTF-8'),
+            'stdout': stdout,
+            'stderr': stderr,
             'returncode': returncode,
         }, ctx)
         return cls._output
@@ -2005,13 +2004,12 @@ def _exec_shell(code, stdin, ctx):
     """
     # print('_exec_shell', code, stdin, ctx)
     try:
-        stdout, stderr, returncode = _run_process(
-            code, stdin.encode('UTF-8'), ctx, shell=True,
-            timeout=_get_timeout())
+        result = _run_process(code, stdin, ctx, shell=True,
+                              timeout=_get_timeout())
     except _ProgramTimeout as e:
         pytest.fail(f'Shell command {e}: {code}', pytrace=False)
-    # print('->', stdout, stderr, returncode)
-    return stdout.decode('UTF-8'), stderr.decode('UTF-8'), returncode
+    # print('->', result)
+    return result
 
 
 class _ProgramTimeout(Exception):
@@ -2024,12 +2022,12 @@ class _ProgramTimeout(Exception):
 
 def _run_process(
         args: str | Sequence[str],
-        stdin: bytes,
+        stdin: str,
         ctx: _RunContext,
         *,
         shell: bool = False,
         timeout: float | None = None,
-) -> tuple[bytes, bytes, int]:
+) -> tuple[str, str, int]:
     """Run a process with input `stdin`, return its output and return code.
 
     The process is run in a session (and process group) of its own,
@@ -2042,7 +2040,7 @@ def _run_process(
     Args:
         args: The program and its arguments (a list), or a command
             line for the shell (a string) if `shell` is `True`
-        stdin: Standard input for the process
+        stdin: Standard input for the process, encoded in UTF-8
         ctx: The run context: the working directory and the
             environment variables
         shell: Whether to run `args` with the shell
@@ -2058,7 +2056,8 @@ def _run_process(
     proc = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, shell=shell,
                  cwd=ctx.tmpdir, env=ctx.env, start_new_session=True)
     try:
-        stdout, stderr = proc.communicate(stdin, timeout=timeout or None)
+        stdout, stderr = proc.communicate(stdin.encode('utf-8'),
+                                          timeout=timeout or None)
     except TimeoutExpired:
         _kill_process_group(proc)
         # Wait for the process and close the pipes
@@ -2068,7 +2067,7 @@ def _run_process(
         _kill_process_group(proc)
         proc.wait()
         raise
-    return stdout, stderr, proc.returncode
+    return stdout.decode('utf-8'), stderr.decode('utf-8'), proc.returncode
 
 
 def _kill_process_group(proc: Popen) -> None:
