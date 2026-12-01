@@ -14,9 +14,8 @@
 # CORPUS_REGISTRY is set to empty, as korp-make would otherwise write
 # the registry file to the registry directory in an inherited
 # CORPUS_REGISTRY instead of corpora/registry.
-# korp-make does not create the registry directory, so the command
-# lines create it first. CWB data is checked by writing the output of
-# cwb-describe-corpus and cwb-decode to files in the command line.
+# CWB data is checked by writing the output of cwb-describe-corpus and
+# cwb-decode to files in the command line.
 #
 # CWB data encodes space, slash, <, > and | as characters U+007F to
 # U+0083. To decode them, the output of cwb-decode -C is passed to
@@ -161,7 +160,6 @@
   input:
     cmdline: |
       PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
-      mkdir -p corpora/registry &&
       korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
           testcorp in.vrt &&
       cwb-describe-corpus -r corpora/registry -s testcorp |
@@ -208,7 +206,6 @@
     # mapping, compound boundary marker and word picture relation
     # mapping
     cmdline: |
-      mkdir -p corpora/registry &&
       korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
           testcorp in.vrt &&
       zcat corpora/vrt/testcorp/testcorp_rels_rel.tsv.gz
@@ -240,7 +237,6 @@
     # by the name in the positional-attributes comment, so
     # check_input_attrs must replace lemma_ud2 in the comment first
     cmdline: |
-      mkdir -p corpora/registry &&
       korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
           --no-wordpicture --no-lemgrams testcorp in.vrt
     file:in.vrt: |
@@ -260,7 +256,6 @@
     # vrt-add-lemma-nobound finds lemma by the name in the comment, so
     # the comment must be replaced before it is run
     cmdline: |
-      mkdir -p corpora/registry &&
       korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
           --no-wordpicture --override-vrt-attributes \
           --input-attributes "lemma pos" testcorp in.vrt
@@ -284,7 +279,6 @@
     # cwb_encode, so that vrt-convert-chars does not encode the
     # vertical bars in lex
     cmdline: |
-      mkdir -p corpora/registry &&
       korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
           --no-wordpicture testcorp in.vrt &&
       cwb-lexdecode -r corpora/registry -P lex testcorp
@@ -308,7 +302,6 @@
   input:
     # The second run without --quiet, to get the message
     cmdline: |
-      mkdir -p corpora/registry &&
       korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
           --no-wordpicture testcorp in.vrt &&
       korp-make -c "$PWD/corpora" --no-package --no-logging \
@@ -359,7 +352,6 @@
     # file listing
     cmdline: |
       touch -d "1 minute ago" in.vrt &&
-      mkdir -p corpora/registry &&
       korp-make -c "$PWD/corpora" --no-logging --quiet \
           --no-wordpicture testcorp in.vrt > /dev/null 2> stderr1.out &&
       sed -i -e '/^make_corpus_package:/,$d' \
@@ -411,7 +403,6 @@
 - name: 'korp-make: Terminate if a VRT processing command fails'
   input:
     cmdline: |
-      mkdir -p corpora/registry &&
       korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
           --no-wordpicture --lemgram-posmap=nonexistent.tsv \
           testcorp in.vrt
@@ -441,7 +432,6 @@
   input:
     cmdline: |
       PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
-      mkdir -p corpora/registry &&
       korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
           --no-wordpicture testcorp in.vrt &&
       cwb-describe-corpus -r corpora/registry -s testcorp |
@@ -508,7 +498,6 @@
 - name: 'korp-make: --no-name-attrs with nertag (legacy)'
   input:
     cmdline: |
-      mkdir -p corpora/registry &&
       korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
           --no-wordpicture --no-name-attrs testcorp in.vrt &&
       cwb-describe-corpus -r corpora/registry -s testcorp |
