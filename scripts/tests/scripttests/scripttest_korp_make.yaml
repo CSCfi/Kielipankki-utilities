@@ -58,6 +58,22 @@
       </paragraph>
       </text>
 
+    # UD attributes with suffix _ud2
+    - &vrt-ud2 |
+      <!-- #vrt positional-attributes: word ref lemma_ud2 pos_ud2 msd_ud2 dephead_ud2 deprel_ud2 -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <paragraph>
+      <sentence>
+      Iso	1	iso	ADJ	Case=Nom|Degree=Pos|Number=Sing	2	amod
+      kissa	2	kissa	NOUN	Case=Nom|Number=Sing	3	nsubj
+      söi	3	syödä	VERB	Mood=Ind|Tense=Past|VerbForm=Fin	0	root
+      kalan	4	kala	NOUN	Case=Gen|Number=Sing	3	obj
+      kotipihalla	5	koti#piha	NOUN	Case=Ade|Number=Sing	3	obl
+      .	6	.	PUNCT	_	3	punct
+      </sentence>
+      </paragraph>
+      </text>
+
     # Legacy NER tags (FiNER) in positional attribute nertag
     - &vrt-nertag |
       <!-- #vrt positional-attributes: word ref lemma pos msd dephead deprel nertag -->
@@ -184,6 +200,108 @@
       </text>
 
 
+# Input attributes
+
+- name: 'korp-make: Input attributes with suffix _ud2'
+  input:
+    # korp-make removes the suffix _ud2 and uses the UD lemgram
+    # mapping, compound boundary marker and word picture relation
+    # mapping
+    cmdline: |
+      mkdir -p corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt &&
+      zcat corpora/vrt/testcorp/testcorp_rels_rel.tsv.gz
+    file:in.vrt: *vrt-ud2
+  output:
+    stdout: |
+      ADV	1
+      AT	1
+      OBJ	1
+      SS	1
+    file:corpora/vrt/testcorp/testcorp.vrt: |
+      <!-- #vrt positional-attributes: word ref lemma lemmacomp pos msd dephead deprel lex/ -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959" id="t-4c63e3b3-ae0eeb59">
+      <paragraph id="p-4c63e3b3-ae0eeb59-ea6ae733">
+      <sentence id="s-4c63e3b3-ae0eeb59-b4134311">
+      Iso	1	iso	iso	ADJ	Case=Nom|Degree=Pos|Number=Sing	2	amod	|iso..jj.1|
+      kissa	2	kissa	kissa	NOUN	Case=Nom|Number=Sing	3	nsubj	|kissa..nn.1|
+      söi	3	syödä	syödä	VERB	Mood=Ind|Tense=Past|VerbForm=Fin	0	root	|syödä..vb.1|
+      kalan	4	kala	kala	NOUN	Case=Gen|Number=Sing	3	obj	|kala..nn.1|
+      kotipihalla	5	kotipiha	koti#piha	NOUN	Case=Ade|Number=Sing	3	obl	|kotipiha..nn.1|
+      .	6	.	.	PUNCT	_	3	punct	|...xx.1|
+      </sentence>
+      </paragraph>
+      </text>
+
+- name: 'korp-make: Input attributes with suffix _ud2 and --no-lemgrams'
+  input:
+    # Minimal UD input without lex: vrt-add-lemma-nobound finds lemma
+    # by the name in the positional-attributes comment, so
+    # check_input_attrs must replace lemma_ud2 in the comment first
+    cmdline: |
+      mkdir -p corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma_ud2 pos_ud2 -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kotipihalla	koti#piha	NOUN
+      </sentence>
+      </text>
+  output:
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: |-
+        ^<!-- #vrt positional-attributes: word lemma lemmacomp pos -->\n(.*\n)*kotipihalla\tkotipiha\tkoti#piha\tNOUN\n
+
+- name: 'korp-make: --override-vrt-attributes'
+  input:
+    # vrt-add-lemma-nobound finds lemma by the name in the comment, so
+    # the comment must be replaced before it is run
+    cmdline: |
+      mkdir -p corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --override-vrt-attributes \
+          --input-attributes "lemma pos" testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word x y -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+  output:
+    stderr: |
+      korp-make: Warning: Overriding positional attributes "word x y" in the input VRT with "lemma pos"
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: |-
+        ^<!-- #vrt positional-attributes: word lemma lemmacomp pos lex/ -->\n(.*\n)*kissa\tkissa\tkissa\tN\t\|kissa\.\.nn\.1\|\n
+
+- name: 'korp-make: lex without slash in the comment'
+  input:
+    # lex is not added again, and the comment gets lex/ before
+    # cwb_encode, so that vrt-convert-chars does not encode the
+    # vertical bars in lex
+    cmdline: |
+      mkdir -p corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      cwb-lexdecode -r corpora/registry -P lex testcorp
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos lex -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N	|kissa..nn.1|
+      </sentence>
+      </text>
+  output:
+    stdout: "|kissa..nn.1|\n"
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: |-
+        ^<!-- #vrt positional-attributes: word lemma lemmacomp pos lex/ -->\n(.*\n)*kissa\tkissa\tkissa\tN\t\|kissa\.\.nn\.1\|\n
+
+
 # Rerun
 
 - name: 'korp-make: Rerun without --force skips all stages'
@@ -199,6 +317,36 @@
   output:
     stdout:
       regex: '\nAll processing stages completed on the previous run;'
+
+- name: 'korp-make: Rerun after a failure with suffix _ud2'
+  input:
+    # The first run fails in cwb_encode, as the registry directory is
+    # read-only; the rerun with the same options continues from
+    # cwb_encode and should still use the UD word picture relation
+    # mapping (output as in "Input attributes with suffix _ud2").
+    # in.vrt is made older, as korp-make discards the VRT file of the
+    # previous run unless it is newer than the input files.
+    cmdline: |
+      touch -d "1 minute ago" in.vrt &&
+      mkdir -p corpora/registry &&
+      chmod a-w corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt 2> /dev/null
+      chmod u+w corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt &&
+      zcat corpora/vrt/testcorp/testcorp_rels_rel.tsv.gz
+    file:in.vrt: *vrt-ud2
+  output:
+    stdout: |
+      ADV	1
+      AT	1
+      OBJ	1
+      SS	1
+  # Root could write to the read-only directory
+  status: >-
+    skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0
+    or os.geteuid() == 0
 
 - name: 'korp-make: Rerun after an interrupted packaging stage'
   input:

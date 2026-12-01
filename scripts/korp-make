@@ -128,9 +128,11 @@ input-attrs|input-attributes|input-fields=ATTRS \
     specified;
     attributes named "_" or with names beginning with a "-" are
     skipped in the input;
-    if ATTRS contains attribute names suffixed with "_ud", "_ud1" or
+    if the positional attribute names (from the positional attributes
+    comment, or ATTRS) contain names suffixed with "_ud", "_ud1" or
     "_ud2" and no corresponding attributes without the suffix, the
-    suffix is stripped
+    suffix is stripped, also in the positional attributes comment of
+    the output VRT
 override-vrt-attrs|override-vrt-attributes
     use the positional attributes specified with --input-attributes
     even if the input VRT contains a positional attributes comment
@@ -895,6 +897,9 @@ check_input_attrs () {
     local attrnum_word=
     local attrcount=
     local vrt_attrcount=
+    local ud_check_attrs=
+    # Attributes specified with --input-attributes
+    local opt_input_attrs=$initial_input_attrs
     initial_vrt_posattrs=$(vrt_get_posattr_names $vrt_file)
     if [ "x$initial_vrt_posattrs" != x ]; then
 	if [ "x$override_vrt_attrs" = x ]; then
@@ -912,11 +917,26 @@ check_input_attrs () {
     else
 	verbose safe_echo "No positional attributes named in the input VRT; using those listed with --input-attributes: $initial_input_attrs"
     fi
-    # FIXME: Testing for UD attributes (and setting lemgramp_posmap
-    # and wordpict_relmap accordingly) does not work if using an
-    # existing VRT file with the attributes already renamed, for
-    # example, if later adding lemgram or word picture data
-    if has_only_ud_attrs $initial_input_attrs; then
+    ud_check_attrs=$initial_input_attrs
+    # When reusing the VRT file of a previous run, its positional
+    # attributes comment may already have the UD attributes renamed, so
+    # test for UD attributes in the comment of the first input file
+    # (the one that also applies to the combined VRT file), or in
+    # --input-attributes if it has none.
+    if [ "x$check_prev_run" != x ] && [ "x$override_vrt_attrs" = x ] &&
+           [ "${#input_files[@]}" -gt 0 ]
+    then
+        ud_check_attrs=$(vrt_get_posattr_names "${input_files[0]}")
+        ud_check_attrs=${ud_check_attrs:-$opt_input_attrs}
+    fi
+    # FIXME: Testing for UD attributes (and setting lemgram_posmap,
+    # wordpict_relmap and compound_boundary_marker accordingly) does
+    # not work if the attributes have already been renamed and the
+    # original input is not available: when reusing the VRT file of a
+    # previous run without specifying input files, or with
+    # --generate-input-from-data, for example, if later adding lemgram
+    # or word picture data
+    if has_only_ud_attrs $ud_check_attrs; then
         initial_input_attrs=$(rename_ud_attrs $initial_input_attrs)
         verbose safe_echo "Removing suffix _ud[12]? from positional attribute names, as no corresponding attributes without the suffix; modified input attributes: $initial_input_attrs"
         if word_in "pos" "$initial_input_attrs" &&
@@ -971,9 +991,18 @@ check_input_attrs () {
 	fi
 	preprocess_posattrs="$preprocess_posattrs reorder"
     fi
-    # filter_and_reorder_posattrs adds a positional attributes comment
-    # if it is missing, so if it will be run, do not do it here.
-    if [ "x$next_stage_fn" = x ] && [ "x$initial_vrt_posattrs" = x ]; then
+    # filter_and_reorder_posattrs adds or replaces the positional
+    # attributes comment, so if it will be run, do not do it here.
+    # Otherwise, add the comment if it is missing or replace it if the
+    # attribute names differ from it: for example, if the suffix _ud2
+    # has been removed, "word" has been added, lex lacks the trailing
+    # slash, or with --override-vrt-attributes. VRT tools find
+    # attributes by the names in the comment, and vrt-convert-chars
+    # --encode in cwb_encode recognizes feature-set attributes by the
+    # trailing slash.
+    if [ "x$next_stage_fn" = x ] &&
+           [ "$initial_vrt_posattrs" != "$initial_input_attrs" ]
+    then
 	process_vrt vrt_replace_posattr_names "$initial_input_attrs"
 	initial_vrt_posattrs=$initial_input_attrs
     fi
