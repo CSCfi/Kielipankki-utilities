@@ -24,6 +24,9 @@ You can also generate a YAML file with the
 [below](#generating-a-test-case-with-make-scripttest) for some more
 information).
 
+Known issues and planned improvements are listed in
+[`ROADMAP.md`](ROADMAP.md).
+
 ### Setting up tests
 
 The tests for a collection of scripts should be placed in a
