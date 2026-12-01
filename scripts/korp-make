@@ -58,9 +58,10 @@ from the standard input or use a VRT file stored on a previous run for the
 same corpus.
 
 If rerun on a corpus and processed data for the corpus exists, try to infer
-which processing stages needs to be rerun. However, run all processing stages
+which processing stages need to be rerun. However, run all processing stages
 if --force is specified or if any of the input files is newer than the VRT
-file stored on a previous run."
+file stored on a previous run. If a processing stage fails, terminate with an
+error; a rerun with the same options continues from the failed stage."
 
 optspecs='
 @ General options
@@ -636,15 +637,36 @@ remove_existing_data () {
     fi
 }
 
+# run_cmd cmd [args ...]
+#
+# Print cmd and args to the top-level stdout (if verbose) and run
+# cmd, returning its exit code. Do not exit on failure, as run_cmd is
+# also used in pipelines and command substitutions, where exiting
+# would not terminate korp-make; a stage function must return the
+# error itself, typically with "run_cmd ... || return".
 run_cmd () {
     verbose printf "  Running: " >&$top_stdout
     verbose echo_quoted "$@" >&$top_stdout
     "$@"
 }
 
+# process_vrt cmd [args ...]
+#
+# Process $vrt_file with cmd args, replacing $vrt_file with the
+# output. If cmd fails, remove the partial output, keep $vrt_file
+# unchanged and exit with the exit code of cmd: a stage function may
+# run other commands after process_vrt, so a failure would otherwise
+# be masked.
 process_vrt () {
-    run_cmd "$@" < $vrt_file > $vrt_file.new &&
-        replace_file $vrt_file $vrt_file.new
+    local exitcode msg
+    run_cmd "$@" < "$vrt_file" > "$vrt_file.new"
+    exitcode=$?
+    if [ $exitcode != 0 ]; then
+        rm -f "$vrt_file.new"
+        msg="Terminating due to errors in subprocess ${1##*/}"
+        error $exitcode "$msg (exit code $exitcode)"
+    fi
+    replace_file "$vrt_file" "$vrt_file.new"
 }
 
 time_stage () {
@@ -737,7 +759,9 @@ get_effective_cmdline_args () {
 
 # Run a single stage function (name) after printing the description
 # (descr). If function test_skip_$name is defined and its output is
-# non-empty, skip the stage.
+# non-empty, skip the stage. If the stage function returns a non-zero
+# status, terminate with an error without marking the stage as done,
+# so that a rerun with the same options continues from it.
 run_stage () {
     local name=$1
     if [ "x$name" = x ]; then
@@ -1060,7 +1084,7 @@ generate_input () {
     # TODO: Set initial_vrt_posattrs here too
     existing_token_count=$(get_corpus_token_count $corpus)
     echo_verb "  $existing_token_count tokens in the existing data"
-    run_cmd $cwbdata2vrt $corpus > $vrt_file
+    run_cmd $cwbdata2vrt $corpus > $vrt_file || return
     # Use echo to convert newlines in corpus_list_attrs to spaces
     input_attrs=$(echo $(corpus_list_attrs $corpus POS))
     # Replace lex with lex/ (lemgram has feature-set values)
@@ -1152,9 +1176,6 @@ add_lemgrams () {
 	--lemma-field=$(get_attr_num lemma "$input_attrs") \
 	--pos-field=$(get_attr_num pos "$input_attrs") \
         $add_lemgrams_opts
-    if [ $? != 0 ]; then
-	exit_on_error false
-    fi
     input_attrs="$input_attrs lex/"
     # This is some extra work but is needed to keep the
     # positional-attributes comment in sync with the content as long
@@ -1468,8 +1489,9 @@ add_attrs_to_registry () {
 cwb_encode () {
     local structnames reg_opt
     echo_verb "  Inferring structural attributes from the VRT file"
-    structnames=$(grep '^<' $vrt_file | run_cmd $vrt_list_struct_attrs)
-    mkdir_perms $datadir
+    structnames=$(grep '^<' $vrt_file | run_cmd $vrt_list_struct_attrs) ||
+        return
+    mkdir_perms $datadir || return
     reg_opt=
     # For new corpora, let cwb-encode generate the registry file
     if [ "x$augment_data" = x ]; then
@@ -1482,7 +1504,8 @@ cwb_encode () {
     tee $tmp_prefix.tee |
     run_cmd $cwb_encode -d $datadir $reg_opt -p - \
 	-xsB -c utf8 $(add_prefix "-P " $input_attrs) \
-	$(add_prefix "-S " $structnames)
+        $(add_prefix "-S " $structnames) ||
+        return
     # For existing corpora, add the new new attributes to the registry
     if [ "x$augment_data" != x ]; then
 	add_attrs_to_registry "$structnames"
@@ -1555,7 +1578,8 @@ extract_info () {
     # cwbdata-extract-info may read FirstDate and LastDate from
     # $datadir/.info if it exists (when augmenting data), so output
     # first to a temporary file and then move it to $datadir/info.
-    run_cmd $cwbdata_extract_info --tsv-dir "$tsvdir" $corpus > $tmp_prefix.info
+    run_cmd $cwbdata_extract_info --tsv-dir "$tsvdir" $corpus \
+        > $tmp_prefix.info || return
     mv $tmp_prefix.info $datadir/.info
 }
 
@@ -1651,7 +1675,7 @@ test_skip_adjust_posattrs_comment () {
 }
 
 make_corpus_package () {
-    local extra_opts vrt_opt seed_file_opt
+    local extra_opts vrt_opt seed_file_opt vrt_files f
     [ "x$package_readme_file" != x ] &&
     extra_opts="--readme-file=$package_readme_file"
     [ "x$package_doc_dir" != x ] &&
@@ -1668,7 +1692,20 @@ make_corpus_package () {
     extra_opts="$extra_opts --extra-file=$package_extra_file"
     [ -e "$seed_file" ] &&
         seed_file_opt="--extra-file=$seed_file:$vrt_subdir/"
-    run_cmd gzip --no-name --force $vrt_file $vrt_file_full
+    # Compress only the VRT files that exist uncompressed: on a rerun
+    # after an interrupted packaging stage, check_for_existing_data
+    # has uncompressed only $vrt_file, and when augmenting data,
+    # save_full_vrt is skipped, so $vrt_file_full is empty or (with
+    # --generate-input-from-data) does not exist.
+    vrt_files=
+    for f in $vrt_file $vrt_file_full; do
+        if [ -e "$f" ]; then
+            vrt_files="$vrt_files $f"
+        fi
+    done
+    if [ "x$vrt_files" != x ]; then
+        run_cmd gzip --no-name --force $vrt_files || return
+    fi
     if [ "x$augment_data" = x ]; then
 	vrt_opt="--vrt-file $vrt_file.gz --vrt-file $vrt_file_full.gz"
     else

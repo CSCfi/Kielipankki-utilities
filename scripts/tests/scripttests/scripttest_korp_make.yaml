@@ -200,6 +200,92 @@
     stdout:
       regex: '\nAll processing stages completed on the previous run;'
 
+- name: 'korp-make: Rerun after an interrupted packaging stage'
+  input:
+    # Simulate an interruption in make_corpus_package after compressing
+    # the VRT files by removing the stage and the following ones from
+    # the stages file, and remove the package of the first run, so that
+    # the count shows that the rerun creates one; in.vrt is made older,
+    # as korp-make discards the VRT file of the previous run unless it
+    # is newer than the input files; standard output contains the tar
+    # file listing
+    cmdline: |
+      touch -d "1 minute ago" in.vrt &&
+      mkdir -p corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt > /dev/null 2> stderr1.out &&
+      sed -i -e '/^make_corpus_package:/,$d' \
+          corpora/vrt/testcorp/testcorp.stages &&
+      rm -r corpora/pkgs &&
+      korp-make -c "$PWD/corpora" --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt > /dev/null 2> stderr2.out &&
+      ls corpora/pkgs/testcorp | grep -c '^testcorp_korp_.*\.tgz$'
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: "1\n"
+    # Warnings from korp-make-corpus-package.sh are allowed
+    file:stderr1.out:
+      not-contains: 'korp-make: '
+    file:stderr2.out:
+      not-contains: 'korp-make: '
+    file:corpora/vrt/testcorp/testcorp.stages:
+      regex: '\nmake_corpus_package: done\n(.*\n)*Completed\n$'
+
+
+# Errors
+
+- name: 'korp-make: Terminate if cwb-encode fails'
+  input:
+    # cwb-encode cannot write the registry file to a read-only
+    # registry directory; make it writable afterwards for cleanup
+    cmdline: |
+      mkdir -p corpora/registry &&
+      chmod a-w corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt
+      status=$?
+      chmod u+w corpora/registry
+      exit $status
+    file:in.vrt: *vrt-basic
+  output:
+    returncode: 1
+    stderr:
+      regex: |-
+        korp-make: Terminating due to errors in subprocess cwb_encode \(exit code [1-9][0-9]*\)\n$
+    # The stage is not marked as done
+    file:corpora/vrt/testcorp/testcorp.stages:
+      not-contains: 'cwb_encode:'
+  # Root could write to the read-only directory
+  status: >-
+    skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0
+    or os.geteuid() == 0
+
+- name: 'korp-make: Terminate if a VRT processing command fails'
+  input:
+    cmdline: |
+      mkdir -p corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --lemgram-posmap=nonexistent.tsv \
+          testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr:
+      regex: |-
+        korp-make: Terminating due to errors in subprocess vrt-add-lemgrams\.py \(exit code [1-9][0-9]*\)\n$
+    # The VRT file is not modified by the failed stage
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: '^<!-- #vrt positional-attributes: word lemma lemmacomp pos -->\n'
+    file:corpora/vrt/testcorp/testcorp.vrt.new: null
+    file:corpora/vrt/testcorp/testcorp.stages:
+      not-contains: 'add_lemgrams:'
+
 
 # Legacy name attributes from NER tags in nertag
 
