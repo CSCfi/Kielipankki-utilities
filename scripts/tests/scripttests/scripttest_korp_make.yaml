@@ -1,0 +1,306 @@
+
+# scripttestlib tests for korp-make
+#
+# The tests require CWB and CWB/Perl (cwb-make) and are skipped if
+# cwb-encode is not on $PATH. However, korp-make uses the CWB tools
+# in $CWB_BINDIR and cwb-make in $CWB_PERL_BINDIR or, if unset, in the
+# first directory of default_cwb_bindirs in shlib/site.sh containing
+# cwb-describe-corpus or cwb-make, respectively, so the tests fail
+# if CWB is only on $PATH in another directory. The tests do not use
+# MySQL, as --import-database is not specified.
+#
+# Each test builds corpus testcorp under corpora/ in the test
+# directory: the VRT and TSV files are under corpora/vrt/testcorp.
+# CORPUS_REGISTRY is set to empty, as korp-make would otherwise write
+# the registry file to the registry directory in an inherited
+# CORPUS_REGISTRY instead of corpora/registry.
+# korp-make does not create the registry directory, so the command
+# lines create it first. CWB data is checked by writing the output of
+# cwb-describe-corpus and cwb-decode to files in the command line.
+#
+# CWB data encodes space, slash, <, > and | as characters U+007F to
+# U+0083. To decode them, the output of cwb-decode -C is passed to
+# vrt-tools/vrt-convert-chars --decode, as in korp-make; for
+# structural attributes, it requires cwb-decode -S with an
+# attribute specification (such as ne:0+name+type), so that the
+# output contains VRT-style start tags. The command lines running
+# vrt-convert-chars add vrt-tools to $PATH, as the test functions add
+# only scripts and scripts/tests.
+#
+# The input texts contain datefrom, dateto, timefrom and timeto, so
+# korp-make does not try to extract them with vrt-extract-timespans.
+
+
+# Input and expected output
+
+- defs:
+    - &vrt-basic |
+      <!-- #vrt positional-attributes: word ref lemma pos msd dephead deprel -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <paragraph>
+      <sentence>
+      Iso	1	iso	A	NUM_Sg|CASE_Nom	2	amod
+      kissa	2	kissa	N	NUM_Sg|CASE_Nom	3	nsubj
+      söi	3	syödä	V	PRS_Sg3|VOICE_Act|TENSE_Prt|MOOD_Ind	0	ROOT
+      kalan	4	kala	N	NUM_Sg|CASE_Gen	3	dobj
+      kotipihalla	5	koti|piha	N	NUM_Sg|CASE_Ade	3	nommod
+      .	6	.	Punct	_	3	punct
+      </sentence>
+      </paragraph>
+      </text>
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <paragraph>
+      <sentence>
+      Koira	1	koira	N	NUM_Sg|CASE_Nom	2	nsubj
+      nukkui	2	nukkua	V	PRS_Sg3|VOICE_Act|TENSE_Prt|MOOD_Ind	0	ROOT
+      .	3	.	Punct	_	2	punct
+      </sentence>
+      </paragraph>
+      </text>
+
+    # Legacy NER tags (FiNER) in positional attribute nertag
+    - &vrt-nertag |
+      <!-- #vrt positional-attributes: word ref lemma pos msd dephead deprel nertag -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <paragraph>
+      <sentence>
+      Matti	1	Matti	N	NUM_Sg|CASE_Nom	2	nsubj	EnamexPrsHum/
+      asuu	2	asua	V	PRS_Sg3|VOICE_Act|TENSE_Prs|MOOD_Ind	0	ROOT	_
+      Uudessa	3	uusi	A	NUM_Sg|CASE_Ine	4	amod	EnamexLocGpl
+      Kaupungissa	4	Kaupunki	N	NUM_Sg|CASE_Ine	2	nommod	/EnamexLocGpl
+      .	5	.	Punct	_	2	punct	_
+      </sentence>
+      </paragraph>
+      </text>
+
+    # Output VRT for *vrt-basic: korp-make adds lemmacomp, lex and
+    # structure ids (from the fixed seed)
+    - &vrt-basic-out |
+      <!-- #vrt positional-attributes: word ref lemma lemmacomp pos msd dephead deprel lex/ -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959" id="t-4c63e3b3-b6a594e4">
+      <paragraph id="p-4c63e3b3-b6a594e4-65123752">
+      <sentence id="s-4c63e3b3-b6a594e4-5878938d">
+      Iso	1	iso	iso	A	NUM_Sg|CASE_Nom	2	amod	|iso..jj.1|
+      kissa	2	kissa	kissa	N	NUM_Sg|CASE_Nom	3	nsubj	|kissa..nn.1|
+      söi	3	syödä	syödä	V	PRS_Sg3|VOICE_Act|TENSE_Prt|MOOD_Ind	0	ROOT	|syödä..vb.1|
+      kalan	4	kala	kala	N	NUM_Sg|CASE_Gen	3	dobj	|kala..nn.1|
+      kotipihalla	5	kotipiha	koti|piha	N	NUM_Sg|CASE_Ade	3	nommod	|kotipiha..nn.1|
+      .	6	.	.	Punct	_	3	punct	|...xx.1|
+      </sentence>
+      </paragraph>
+      </text>
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959" id="t-4c63e3b3-abbee0e1">
+      <paragraph id="p-4c63e3b3-abbee0e1-d7debff2">
+      <sentence id="s-4c63e3b3-abbee0e1-0090e8de">
+      Koira	1	koira	koira	N	NUM_Sg|CASE_Nom	2	nsubj	|koira..nn.1|
+      nukkui	2	nukkua	nukkua	V	PRS_Sg3|VOICE_Act|TENSE_Prt|MOOD_Ind	0	ROOT	|nukkua..vb.1|
+      .	3	.	.	Punct	_	2	punct	|...xx.1|
+      </sentence>
+      </paragraph>
+      </text>
+
+    # Attributes of the corpus built from *vrt-basic, as listed by
+    # cwb-describe-corpus -s
+    - &attrs-basic |
+      p-ATT word
+      p-ATT ref
+      p-ATT lemma
+      p-ATT lemmacomp
+      p-ATT pos
+      p-ATT msd
+      p-ATT dephead
+      p-ATT deprel
+      p-ATT lex
+      s-ATT text
+      s-ATT text_title
+      s-ATT text_datefrom
+      s-ATT text_dateto
+      s-ATT text_timefrom
+      s-ATT text_timeto
+      s-ATT text_id
+      s-ATT paragraph
+      s-ATT paragraph_id
+      s-ATT sentence
+      s-ATT sentence_id
+
+
+- defaults:
+    input:
+      shell: true
+      envvars:
+        CORPUS_REGISTRY: ''
+      # korp-make runs a number of subprocesses
+      timeout: 120
+    output:
+      returncode: 0
+      # Check stderr in all tests, so that error messages are shown
+      # if korp-make fails
+      stderr: ''
+    status: 'skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0'
+
+
+# Basic corpus build, with word picture relations
+
+- name: 'korp-make: Basic build'
+  input:
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      mkdir -p corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/-ATT/ {print $1, $2}' > describe.out &&
+      cwb-decode -r corpora/registry -C testcorp \
+          -P word -P lemma -P lemmacomp -P lex \
+          -S text:0+title+datefrom+dateto+timefrom+timeto |
+          vrt-convert-chars --decode > decode.out &&
+      LC_ALL=C ls corpora/vrt/testcorp/*_rels*
+    file:in.vrt: *vrt-basic
+  output:
+    # Word picture relation files
+    stdout: |
+      corpora/vrt/testcorp/testcorp_rels.tsv.gz
+      corpora/vrt/testcorp/testcorp_rels_dep_rel.tsv.gz
+      corpora/vrt/testcorp/testcorp_rels_head_rel.tsv.gz
+      corpora/vrt/testcorp/testcorp_rels_rel.tsv.gz
+      corpora/vrt/testcorp/testcorp_rels_sentences.tsv.gz
+      corpora/vrt/testcorp/testcorp_rels_strings.tsv.gz
+    file:corpora/vrt/testcorp/testcorp.vrt: *vrt-basic-out
+    file:corpora/vrt/testcorp/testcorp-complete.vrt: *vrt-basic-out
+    file:describe.out: *attrs-basic
+    file:decode.out: |
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      Iso	iso	iso	|iso..jj.1|
+      kissa	kissa	kissa	|kissa..nn.1|
+      söi	syödä	syödä	|syödä..vb.1|
+      kalan	kala	kala	|kala..nn.1|
+      kotipihalla	kotipiha	koti|piha	|kotipiha..nn.1|
+      .	.	.	|...xx.1|
+      </text>
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      Koira	koira	koira	|koira..nn.1|
+      nukkui	nukkua	nukkua	|nukkua..vb.1|
+      .	.	.	|...xx.1|
+      </text>
+
+
+# Rerun
+
+- name: 'korp-make: Rerun without --force skips all stages'
+  input:
+    # The second run without --quiet, to get the message
+    cmdline: |
+      mkdir -p corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging \
+          --no-wordpicture testcorp in.vrt
+    file:in.vrt: *vrt-basic
+  output:
+    stdout:
+      regex: '\nAll processing stages completed on the previous run;'
+
+
+# Legacy name attributes from NER tags in nertag
+
+- name: 'korp-make: Name attributes from nertag (legacy)'
+  input:
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      mkdir -p corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/-ATT/ {print $1, $2}' > describe.out &&
+      cwb-decode -r corpora/registry -C testcorp \
+          -P word -P nertag -P nerbio \
+          -S ne:0+name+fulltype+ex+type+subtype+placename+placename_source |
+          vrt-convert-chars --decode > decode.out &&
+      ls corpora/vrt/testcorp/*_names*
+    file:in.vrt: *vrt-nertag
+  output:
+    # The names VRT file is not removed
+    stdout: |
+      corpora/vrt/testcorp/testcorp_names.vrt.gz
+    # Ignore the message from cwb-huffcode and cwb-compress-rdx run by
+    # vrt-add-name-attrs.sh on nertag, which cwb-make has already
+    # compressed
+    stderr:
+      value: ''
+      transform-actual:
+        filter-out: 'Index compression requires the REVCORP component\n'
+    file:describe.out: |
+      p-ATT word
+      p-ATT ref
+      p-ATT lemma
+      p-ATT lemmacomp
+      p-ATT pos
+      p-ATT msd
+      p-ATT dephead
+      p-ATT deprel
+      p-ATT nertag
+      p-ATT lex
+      p-ATT nerbio
+      s-ATT text
+      s-ATT text_title
+      s-ATT text_datefrom
+      s-ATT text_dateto
+      s-ATT text_timefrom
+      s-ATT text_timeto
+      s-ATT text_id
+      s-ATT paragraph
+      s-ATT paragraph_id
+      s-ATT sentence
+      s-ATT sentence_id
+      s-ATT ne
+      s-ATT ne_name
+      s-ATT ne_fulltype
+      s-ATT ne_ex
+      s-ATT ne_type
+      s-ATT ne_subtype
+      s-ATT ne_placename
+      s-ATT ne_placename_source
+    file:decode.out: |
+      <ne name="Matti" fulltype="EnamexPrsHum" ex="ENAMEX" type="PRS" subtype="HUM" placename="" placename_source="">
+      Matti	EnamexPrsHum/	B
+      </ne>
+      asuu	_	O
+      <ne name="Uudessa Kaupunki" fulltype="EnamexLocGpl" ex="ENAMEX" type="LOC" subtype="GPL" placename="Uudessa Kaupunki" placename_source="ner">
+      Uudessa	EnamexLocGpl	B
+      Kaupungissa	/EnamexLocGpl	I
+      </ne>
+      .	_	O
+
+- name: 'korp-make: --no-name-attrs with nertag (legacy)'
+  input:
+    cmdline: |
+      mkdir -p corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-name-attrs testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/-ATT/ {print $1, $2}' > describe.out
+    file:in.vrt: *vrt-nertag
+  output:
+    file:describe.out: |
+      p-ATT word
+      p-ATT ref
+      p-ATT lemma
+      p-ATT lemmacomp
+      p-ATT pos
+      p-ATT msd
+      p-ATT dephead
+      p-ATT deprel
+      p-ATT nertag
+      p-ATT lex
+      s-ATT text
+      s-ATT text_title
+      s-ATT text_datefrom
+      s-ATT text_dateto
+      s-ATT text_timefrom
+      s-ATT text_timeto
+      s-ATT text_id
+      s-ATT paragraph
+      s-ATT paragraph_id
+      s-ATT sentence
+      s-ATT sentence_id
+    file:corpora/vrt/testcorp/testcorp_names.vrt.gz: null
