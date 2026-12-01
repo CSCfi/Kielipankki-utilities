@@ -42,4 +42,5 @@ For new script tests prefer scripttestlib (`scripttest_*.yaml` or `.py`; cases h
 
 - Default branch is `master`. Small changes may go directly to master; larger ones use branches (e.g. `dev-*`) and PRs.
 - Commit messages for tools: `path-or-tool: Area: Imperative summary` (e.g. `shlib/site.sh: Add support for CSC Roihu HPC environment`).
+- Suggestion for commit messages (since December 2026; older commits do not follow it): put identifiers, option names, keys, literal values and other code-like tokens in backquotes, also in the subject, but not the `path-or-tool:` prefix or the file-path headings in the body; put messages and output text in double quotes.
 - The working tree usually holds many untracked scratch files (data, backups, session transcripts). Stage files explicitly; never `git add -A` or `git add .`. Use `git ls-files` to see what is really in the repo, and do not treat untracked files as conventions.
