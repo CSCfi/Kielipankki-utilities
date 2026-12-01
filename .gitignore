@@ -140,5 +140,9 @@ tmp
 *.prof
 .DS_Store
 
-# Claude Code personal instructions
+# Claude Code personal instructions and settings
 CLAUDE.local.md
+.claude/settings.local.json
+
+# Claude Code worktrees
+.claude/worktrees/

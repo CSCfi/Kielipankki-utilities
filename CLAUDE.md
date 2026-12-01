@@ -82,6 +82,9 @@ will not run in a generic environment.
   code-like tokens in backquotes, also in the subject, but not the
   `path-or-tool:` prefix or the file-path headings in the body; put messages and
   output text in double quotes.
+- `/review-changes` (`.claude/skills/review-changes/`): an optional skill for
+  reviewing a branch step by step and committing the approved fixes; run it only
+  when the user asks for it.
 - The working tree usually holds many untracked scratch files (data, backups,
   session transcripts). Stage files explicitly; never `git add -A` or
   `git add .`. Use `git ls-files` to see what is really in the repo, and do not
