@@ -1923,6 +1923,7 @@
 - name: 'vrt-decode-tags: Same structures with same or different values for attributes:
     <a x="x1" y="y" z="z1">ab</a>cd<a x="x2" y="y" z="z2">ef</a> <a x="x3" y="y" z="z3">gh</a>'
   # hrt-encode-tags input: <a x="x1" y="y" z="z1">ab</a>cd<a x="x2" y="y" z="z2">ef</a> <a x="x3" y="y" z="z3">gh</a>
+  status: 'xfail: Expected output never checked ("output" was missing)'
   input:
     cmdline: vrt-decode-tags
     stdin: |
@@ -1934,6 +1935,7 @@
       <!-- #vrt structure-tag: /a|8 abcdefgh  -->
       abcdef
       ghijkl
+  output:
     returncode: 0
     stderr: ""
     stdout: |
@@ -1948,6 +1950,7 @@
     <a x="x1" y="y" z="z1">ab</a>cd<a x="x2" y="y" z="z2">ef</a> <a x="x3" y="y" z="z3">gh</a>ij<a
     x="x3" y="y" z="z4">kl</a>'
   # hrt-encode-tags input: <a x="x1" y="y" z="z1">ab</a>cd<a x="x2" y="y" z="z2">ef</a> <a x="x3" y="y" z="z3">gh</a>ij<a x="x3" y="y" z="z4">kl</a>
+  status: 'xfail: Expected output never checked ("output" was missing)'
   input:
     cmdline: vrt-decode-tags
     stdin: |
@@ -1961,6 +1964,7 @@
       <!-- #vrt structure-tag: /a|12 cdefghijkl  -->
       abcdef
       ghijkl
+  output:
     returncode: 0
     stderr: ""
     stdout: |
@@ -1975,6 +1979,7 @@
     <a x="x1" y="y" z="z1">ab</a>cd<a x="x2" y="y" z="z2">ef</a> <a x="x3" y="y" z="z3">gh</a>ij<a
     x="x3" y="y" z="z4">kl</a>'
   # hrt-encode-tags input: <a x="x1" y="y" z="z1">ab</a>cd<a x="x2" y="y" z="z2">ef</a> <a x="x3" y="y" z="z3">gh</a>ij<a x="x3" y="y" z="z4">kl</a>
+  status: 'xfail: Expected output never checked ("output" was missing)'
   input:
     cmdline: vrt-decode-tags
     stdin: |
@@ -1988,6 +1993,7 @@
       <!-- #vrt structure-tag: /b|12 cdefghijkl  -->
       abcdef
       ghijkl
+  output:
     returncode: 0
     stderr: ""
     stdout: |
