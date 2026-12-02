@@ -1,0 +1,51 @@
+
+# scripttestlib tests for scripts/tests/shlib-call, the driver used
+# for testing shlib functions in scripttest_shlib_*.yaml
+
+
+- name: 'shlib-call: Function returning true'
+  input:
+    cmdline: shlib-call str_hassuffix abc bc
+  output:
+    stdout: ''
+    stderr: ''
+    returncode: 0
+
+- name: 'shlib-call: Function returning false, with --libs'
+  input:
+    cmdline: shlib-call --libs str str_hassuffix abc x
+  output:
+    stdout: ''
+    stderr: ''
+    returncode: 1
+
+- name: 'shlib-call: Function output'
+  input:
+    cmdline: shlib-call delimit ", " a b c
+  output:
+    stdout: "a, b, c"
+    returncode: 0
+
+- name: 'shlib-call: --eval'
+  input:
+    cmdline: shlib-call --eval 'word_in b "a b c" && echo "$progname"'
+  output:
+    stdout: "shlib-call\n"
+    returncode: 0
+
+- name: 'shlib-call: --eval calling error'
+  input:
+    cmdline: shlib-call --eval 'error "Test error"; echo not reached'
+  output:
+    stdout: ''
+    stderr: "shlib-call: Test error\n"
+    returncode: 1
+
+- name: 'shlib-call: No arguments'
+  input:
+    cmdline: shlib-call
+  output:
+    stdout: ''
+    stderr:
+      regex: '^Usage: shlib-call '
+    returncode: 2
