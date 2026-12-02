@@ -251,6 +251,51 @@
       regex: |-
         ^<!-- #vrt positional-attributes: word lemma lemmacomp pos -->\n(.*\n)*kotipihalla\tkotipiha\tkoti#piha\tNOUN\n
 
+- name: 'korp-make: No extra pass for the positional-attributes comment'
+  input:
+    # The comment is replaced once in check_input_attrs (removing _ud2)
+    # and once in add_lemgrams (adding lex/); vrt-add-lemma-nobound
+    # adds lemmacomp itself, so the final adjust_posattrs_comment stage
+    # is skipped. --verbose shows the commands run (with a trailing
+    # space, removed here).
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --verbose \
+          --no-wordpicture testcorp in.vrt |
+      grep 'Running: vrt_replace_posattr_names' | sed -e 's/ *$//'
+    file:in.vrt: &vrt-ud2-minimal |
+      <!-- #vrt positional-attributes: word lemma_ud2 pos_ud2 -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	NOUN
+      </sentence>
+      </text>
+  output:
+    stdout: |2
+        Running: vrt_replace_posattr_names 'word lemma pos'
+        Running: vrt_replace_posattr_names 'word lemma lemmacomp pos lex/'
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: |-
+        ^<!-- #vrt positional-attributes: word lemma lemmacomp pos lex/ -->\n
+    file:corpora/vrt/testcorp/testcorp.stages:
+      regex: '\nadjust_posattrs_comment: positional attributes not changed\n'
+
+- name: 'korp-make: No extra pass for the comment with --no-lemgrams'
+  input:
+    # Only check_input_attrs replaces the comment
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --verbose \
+          --no-wordpicture --no-lemgrams testcorp in.vrt |
+      grep 'Running: vrt_replace_posattr_names' | sed -e 's/ *$//'
+    file:in.vrt: *vrt-ud2-minimal
+  output:
+    stdout: |2
+        Running: vrt_replace_posattr_names 'word lemma pos'
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: |-
+        ^<!-- #vrt positional-attributes: word lemma lemmacomp pos -->\n
+    file:corpora/vrt/testcorp/testcorp.stages:
+      regex: '\nadjust_posattrs_comment: positional attributes not changed\n'
+
 - name: 'korp-make: --override-vrt-attributes'
   input:
     # vrt-add-lemma-nobound finds lemma by the name in the comment, so
@@ -469,6 +514,29 @@
 
 
 # Legacy name attributes from NER tags in nertag
+
+- name: 'korp-make: Filtering and reordering positional attributes'
+  input:
+    # The attributes are filtered and reordered and the comment
+    # rewritten in a single pass, so the final stage does not adjust
+    # the comment
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --verbose \
+          --no-wordpicture --no-lemgrams testcorp in.vrt |
+          grep 'Running: vrt_replace_posattr_names' | wc -l
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: lemma word _ pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	Z	N
+      </sentence>
+      </text>
+  output:
+    stdout: "0\n"
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: '^<!-- #vrt positional-attributes: word lemma lemmacomp pos -->\n(.*\n)*kissa\tkissa\tkissa\tN\n'
+    file:corpora/vrt/testcorp/testcorp.stages:
+      regex: '\nadjust_posattrs_comment: positional attributes not changed\n'
 
 - name: 'korp-make: Name attributes from nertag (legacy)'
   input:

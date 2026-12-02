@@ -523,7 +523,6 @@ if [ "x$corpus" = "x" ]; then
 fi
 
 preprocess_posattrs=
-initial_vrt_posattrs=
 
 if [ "x$generate_input" != x ]; then
     augment_data=1
@@ -912,21 +911,25 @@ check_input_attrs () {
     local attrcount=
     local vrt_attrcount=
     local ud_check_attrs=
+    local msg
+    # The names in the positional-attributes comment in $vrt_file
+    local vrt_posattrs=
     # Attributes specified with --input-attributes
     local opt_input_attrs=$initial_input_attrs
-    initial_vrt_posattrs=$(vrt_get_posattr_names $vrt_file)
-    if [ "x$initial_vrt_posattrs" != x ]; then
+    vrt_posattrs=$(vrt_get_posattr_names $vrt_file)
+    if [ "x$vrt_posattrs" != x ]; then
 	if [ "x$override_vrt_attrs" = x ]; then
-	    initial_input_attrs=$initial_vrt_posattrs
+            initial_input_attrs=$vrt_posattrs
 	    # The lex attribute in the positional attributes comment
 	    # might lack the final slash, but lex (lemgram) is always
 	    # a feature-set attribute, so add it if needed.
 	    initial_input_attrs=$(suffix_word "$initial_input_attrs" lex /)
 	    verbose safe_echo "Using positional attributes named in the input VRT: $initial_input_attrs"
-	elif [ "$initial_vrt_posattrs" != "$initial_input_attrs" ] &&
-		 [ "$initial_vrt_posattrs" != "word $initial_input_attrs" ];
+        elif [ "$vrt_posattrs" != "$initial_input_attrs" ] &&
+                 [ "$vrt_posattrs" != "word $initial_input_attrs" ];
 	then
-	    warn "Overriding positional attributes \"$initial_vrt_posattrs\" in the input VRT with \"$initial_input_attrs\""
+            msg="Overriding positional attributes \"$vrt_posattrs\" in the"
+            warn "$msg input VRT with \"$initial_input_attrs\""
 	fi
     else
 	verbose safe_echo "No positional attributes named in the input VRT; using those listed with --input-attributes: $initial_input_attrs"
@@ -1015,10 +1018,9 @@ check_input_attrs () {
     # --encode in cwb_encode recognizes feature-set attributes by the
     # trailing slash.
     if [ "x$next_stage_fn" = x ] &&
-           [ "$initial_vrt_posattrs" != "$initial_input_attrs" ]
+           [ "$vrt_posattrs" != "$initial_input_attrs" ]
     then
 	process_vrt vrt_replace_posattr_names "$initial_input_attrs"
-	initial_vrt_posattrs=$initial_input_attrs
     fi
     next_stage_idx=$(first_empty_elem_index "${stages[@]}")
     stages[$next_stage_idx]=$next_stage_fn
@@ -1109,18 +1111,23 @@ filter_and_reorder_posattrs () {
         echo_verb "  Filtering out positional attributes:$skip_attrs"
     fi
     # set +vx
+    # Write the positional-attributes comment with the new names and
+    # remove the old comments in the same pass, so that the stage
+    # makes a single atomic change to $vrt_file (an interruption
+    # between two passes would make a rerun filter the attributes again)
+    comment=$(vrt_make_posattr_comment "$attrs_names") \
     process_vrt awk -F"$tab" '
-		BEGIN {
-		    OFS = "\t"
-	        }
-		/^</ { print }
-		/^[^<]/ { print '"$attrs_nums"' }'
+        BEGIN {
+            OFS = "\t"
+            print ENVIRON["comment"]
+        }
+        /^<!--[ \t]*(#vrt[ \t]positional-attributes|Positional attributes):/ {
+            next
+        }
+        /^</ { print }
+        /^[^<]/ { print '"$attrs_nums"' }'
     initial_input_attrs=$attrs_names
     input_attrs=$attrs_names
-    if [ "$initial_vrt_posattrs" != "$attrs_names" ]; then
-        initial_vrt_posattrs=$attrs_names
-        adjust_posattrs_comment
-    fi
 }
 
 generate_input () {
@@ -1719,8 +1726,13 @@ adjust_posattrs_comment () {
     process_vrt vrt_replace_posattr_names "$input_attrs"
 }
 
+# Skip if the positional-attributes comment in $vrt_file already lists
+# $input_attrs: it has been updated by a previous stage or by the tools
+# run in them (such as vrt-add-lemma-nobound). Reading the comment
+# from the file is cheap, as vrt_get_posattr_names stops at the first
+# comment or token line.
 test_skip_adjust_posattrs_comment () {
-    [ "x$input_attrs" = "x$initial_vrt_posattrs" ] &&
+    [ "x$input_attrs" = "x$(vrt_get_posattr_names "$vrt_file")" ] &&
 	echo "positional attributes not changed"
 }
 
