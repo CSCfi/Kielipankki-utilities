@@ -1,0 +1,46 @@
+
+# scripttestlib tests for cwbdata-extract-info.sh
+#
+# The tests build corpus testcorp under corpora/ in the test directory
+# with korp-make, so they require CWB and CWB/Perl (see
+# scripttest_korp_make.yaml) and are skipped if cwb-encode is not on
+# $PATH. The functions for building the corpus are in
+# scripts/tests/korp-test-funcs.sh, which also replaces MySQL with a
+# fake client that always fails, so that the tests never access a real
+# Korp database.
+
+
+- defaults:
+    input:
+      shell: true
+      envvars:
+        CORPUS_REGISTRY: ''
+      timeout: 120
+      file:in.vrt: |
+        <!-- #vrt positional-attributes: word lemma -->
+        <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+        <sentence>
+        Kissa	kissa
+        nukkui	nukkua
+        </sentence>
+        </text>
+    status: 'skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0'
+
+
+- name: 'cwbdata-extract-info.sh: Placeholder {corpid} in --tsv-dir'
+  input:
+    # FirstDate and LastDate are read from the time data extracted by
+    # korp-make, in the TSV directory with {corpid} replaced with the
+    # corpus id
+    cmdline: |
+      . korp-test-funcs.sh && build_corpus &&
+      cwbdata-extract-info.sh --registry "$PWD/corpora/registry" \
+          --tsv-dir "$PWD/corpora/vrt/{corpid}" testcorp |
+          grep -v '^Updated:'
+  output:
+    stdout: |
+      Sentences: 1
+      FirstDate: 2021-03-15 00:00:00
+      LastDate: 2021-03-15 23:59:59
+    stderr: ''
+    returncode: 0

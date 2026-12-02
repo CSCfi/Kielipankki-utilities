@@ -46,3 +46,20 @@
         ^korp-convert-timedata.sh: Warning: Using registry directory \./corpora/registry instead of \./other/registry in environment variable CORPUS_REGISTRY\nFirstDate: 2021-03-15 00:00:00\nLastDate: 2021-03-15 23:59:59\n$
     stderr: ''
     returncode: 0
+
+- name: 'korp-convert-timedata.sh: Placeholder {corpid} in --tsv-dir'
+  input:
+    # FirstDate and LastDate are added back from the time data in the
+    # TSV directory with {corpid} replaced with the corpus id
+    cmdline: |
+      . korp-test-funcs.sh && build_corpus &&
+      sed -i -e '/Date:/d' corpora/data/testcorp/.info &&
+      korp-convert-timedata.sh -c "$PWD/corpora" --convert info \
+          -t "$PWD/corpora/vrt/{corpid}" testcorp &&
+      grep 'Date:' corpora/data/testcorp/.info
+  output:
+    stdout: |
+      FirstDate: 2021-03-15 00:00:00
+      LastDate: 2021-03-15 23:59:59
+    stderr: ''
+    returncode: 0
