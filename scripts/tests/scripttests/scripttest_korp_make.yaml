@@ -425,6 +425,21 @@
     file:corpora/vrt/testcorp/testcorp.stages:
       not-contains: 'add_lemgrams:'
 
+- name: 'korp-make: Terminate if an input file cannot be read'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt missing.vrt
+    file:in.vrt: *vrt-basic
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Unable to read input file: missing.vrt
+      korp-make: Terminating due to errors in subprocess combine_input (exit code 1)
+    file:corpora/vrt/testcorp/testcorp.stages: null
+    # The partial VRT file is removed, so that a rerun does not use it
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
 
 # Legacy name attributes from NER tags in nertag
 

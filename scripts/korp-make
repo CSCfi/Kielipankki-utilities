@@ -864,11 +864,21 @@ stages=(
 
 
 combine_input () {
+    local comprcat_status
     # Skip empty lines in the input VRT, in order to avoid a differing
     # number of tokens from the already encoded attributes (assuming
     # that cwb-encode was told to skip empty lines).
     comprcat "${input_files[@]}" |
     grep -v '^$' > $vrt_file
+    # If reading the input failed, remove the partial VRT file, as
+    # test_skip_combine_input would otherwise reuse it on a rerun, and
+    # return the error. The exit code of grep is not checked, as it is
+    # 1 if the input has only empty lines, which is reported below.
+    comprcat_status=${PIPESTATUS[0]}
+    if [ $comprcat_status != 0 ]; then
+        rm -f "$vrt_file"
+        return $comprcat_status
+    fi
     input_token_count=$(vrt_get_token_count "$vrt_file")
     if [ "$input_token_count" = 0 ]; then
 	error "No tokens in the input"
@@ -1505,10 +1515,11 @@ add_attrs_to_registry () {
     # cwb_registry_add_posattr adds only non-existing attributes, so
     # it does not matter if $input_attrs contains attributes already
     # existing in the corpus.
-    cwb_registry_add_posattr $corpus ${input_attrs///}
+    cwb_registry_add_posattr $corpus ${input_attrs///} || return
     for structspec in $structspecs; do
 	# Arguments: corpus, struct name, nesting depth, attr names
-	cwb_registry_add_structattr $corpus ${structspec//[:+]/ }
+        cwb_registry_add_structattr $corpus ${structspec//[:+]/ } ||
+            return
     done
     # If needed, move lemmacomp to immediately after lemma. This is
     # relevant when augmenting existing data: if the data has other
