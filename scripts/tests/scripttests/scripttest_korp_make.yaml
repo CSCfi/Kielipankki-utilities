@@ -343,6 +343,22 @@
 
 # Rerun
 
+- name: 'korp-make: Appending standard output to a file'
+  input:
+    # The existing content of the file is kept, and the output of
+    # korp-make is appended
+    cmdline: |
+      echo before > out.txt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging \
+          --no-wordpicture testcorp in.vrt >> out.txt &&
+      head -1 out.txt &&
+      grep -c '^Making Korp corpus testcorp:$' out.txt
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: |
+      before
+      1
+
 - name: 'korp-make: Rerun without --force skips all stages'
   input:
     # The second run without --quiet, to get the message

@@ -1948,9 +1948,11 @@ test_skip_import_database () {
 main () {
     echo_verb "Making Korp corpus $corpus:"
     # $top_stdout is used by run_cmd to output the command to the top
-    # stdout even if the command is run in a pipeline.
+    # stdout even if the command is run in a pipeline. Duplicate stdout
+    # instead of opening /dev/stdout, which would truncate a regular
+    # file that stdout is redirected to (also when appending).
     top_stdout=3
-    exec 3> /dev/stdout
+    exec 3>&1
     set -o pipefail
     check_for_existing_data
     run_stages
