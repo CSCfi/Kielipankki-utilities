@@ -85,3 +85,17 @@
       141
     stderr: ''
     returncode: 0
+
+
+# find_dir_with_file
+
+- name: 'shlib/file.sh: find_dir_with_file'
+  input:
+    cmdline: |
+      mkdir -p d/x d/y/z && touch d/y/z/f.pm &&
+      shlib-call find_dir_with_file f.pm d &&
+      shlib-call find_dir_with_file g.pm d
+  output:
+    stdout: |
+      d/y/z
+    returncode: 0

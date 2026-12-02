@@ -33,7 +33,8 @@ find_dir_with_file () {
     local file path
     file=$1
     shift
-    path=$(find -L "$@" -name "$file" 2> /dev/null | head -1)
+    # -quit stops at the first match
+    path=$(find -L "$@" -name "$file" -print -quit 2> /dev/null)
     if [ "$path" != "" ]; then
         echo "${path%/*}"
     fi

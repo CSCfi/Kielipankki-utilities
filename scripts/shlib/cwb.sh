@@ -1656,18 +1656,57 @@ get_attr_num () {
 # Root directory, relative to which the corpus directory resides
 set_corpus_root ${CORPUS_ROOT:-$(find_existing_dir -d "" $default_corpus_roots)}
 
-# The directory in which CWB binaries reside
-cwb_bindir=${CWB_BINDIR:-$(find_existing_dir -e cwb-describe-corpus $default_cwb_bindirs)}
+# _cwb_prog_dir_on_path prog
+#
+# Output the directory of prog on $PATH, or nothing if not found.
+_cwb_prog_dir_on_path () {
+    local path
+    path=$(command -v "$1") &&
+        safe_echo "${path%/*}"
+}
 
-# The directory for CWB Perl utility scripts
+# The directory in which CWB binaries reside: $CWB_BINDIR, or the
+# first directory in $default_cwb_bindirs containing
+# cwb-describe-corpus, or the directory of cwb-describe-corpus on
+# $PATH
+cwb_bindir=${CWB_BINDIR:-$(find_existing_dir -e cwb-describe-corpus $default_cwb_bindirs)}
+cwb_bindir=${cwb_bindir:-$(_cwb_prog_dir_on_path cwb-describe-corpus)}
+
+# The directory for CWB Perl utility scripts, found as cwb_bindir but
+# based on cwb-make
 cwb_perl_bindir=${CWB_PERL_BINDIR:-$(
                       find_existing_dir -e cwb-make $default_cwb_bindirs)}
+# Whether to search for the CWB Perl library (see below)
+_cwb_perl_search_libdir=1
+if [ "x$cwb_perl_bindir" = x ]; then
+    cwb_perl_bindir=$(_cwb_prog_dir_on_path cwb-make)
+    # The CWB Perl scripts on $PATH are probably installed so that
+    # Perl finds the library without PERL5LIB, so search for it only
+    # if Perl does not find it. This avoids searching (in vain) for
+    # example all of /usr or $HOME with the scripts in /usr/bin or
+    # $HOME/bin.
+    if perl -MCWB -e 1 2> /dev/null; then
+        _cwb_perl_search_libdir=
+    fi
+fi
 
 # Append CWB Perl library path to PERL5LIB so that the CWB Perl
 # scripts can be used even if the library is not on a standard path.
-# Assume that the library dir contains CWB.pm.
-cwb_perl_libdir=${CWB_PERL_LIBDIR:-$(
-                      find_dir_with_file CWB.pm ${cwb_perl_bindir%/bin})}
+# Assume that the library dir contains CWB.pm and is under the parent
+# of the CWB Perl binary directory. Do not search if the parent is /
+# (or empty) or /usr, which would take long; Perl should find a
+# library installed there without PERL5LIB.
+cwb_perl_libdir=$CWB_PERL_LIBDIR
+if [ "x$cwb_perl_libdir" = x ] && [ "x$_cwb_perl_search_libdir" != x ]; then
+    case ${cwb_perl_bindir%/bin} in
+        "" | / | /usr )
+            ;;
+        * )
+            cwb_perl_libdir=$(
+                find_dir_with_file CWB.pm "${cwb_perl_bindir%/bin}")
+            ;;
+    esac
+fi
 if [ "$cwb_perl_libdir" != "" ]; then
     if [ "$PERL5LIB" != "" ]; then
         PERL5LIB=$PERL5LIB:$cwb_perl_libdir

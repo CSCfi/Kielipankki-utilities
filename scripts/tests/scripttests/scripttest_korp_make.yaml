@@ -2,11 +2,11 @@
 # scripttestlib tests for korp-make
 #
 # The tests require CWB and CWB/Perl (cwb-make) and are skipped if
-# cwb-encode is not on $PATH. However, korp-make uses the CWB tools
-# in $CWB_BINDIR and cwb-make in $CWB_PERL_BINDIR or, if unset, in the
+# cwb-encode is not on $PATH. korp-make uses the CWB tools in
+# $CWB_BINDIR and cwb-make in $CWB_PERL_BINDIR or, if unset, in the
 # first directory of default_cwb_bindirs in shlib/site.sh containing
-# cwb-describe-corpus or cwb-make, respectively, so the tests fail
-# if CWB is only on $PATH in another directory. The tests do not use
+# cwb-describe-corpus or cwb-make, respectively, or in the directory
+# of the program on $PATH (see shlib/cwb.sh). The tests do not use
 # MySQL, as --import-database is not specified.
 #
 # Each test builds corpus testcorp under corpora/ in the test
@@ -155,6 +155,22 @@
 
 
 # Basic corpus build, with word picture relations
+
+- name: 'korp-make: CWB only on $PATH'
+  input:
+    # No default CWB directories, so CWB is found only on $PATH
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/-ATT/ {print $1, $2}'
+    envvars:
+      CWB_BINDIR: ''
+      CWB_PERL_BINDIR: ''
+      default_cwb_bindirs: /nonexistent
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: *attrs-basic
 
 - name: 'korp-make: Basic build'
   input:

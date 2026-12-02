@@ -1,0 +1,166 @@
+
+# scripttestlib tests for shlib/cwb.sh, using shlib-call
+#
+# The tests for finding the CWB directories use fake CWB programs
+# (empty executable files), so they do not require CWB. The default
+# directories (default_cwb_bindirs) are replaced with a nonexistent
+# one or with a directory under the test directory, and the paths
+# under the test directory are output relative to it, by replacing
+# $PWD with ".".
+
+
+- defaults:
+    input:
+      shell: true
+      envvars:
+        CWB_BINDIR: ''
+        CWB_PERL_BINDIR: ''
+        CWB_PERL_LIBDIR: ''
+        default_cwb_bindirs: /nonexistent
+      file:funcs.sh: |
+        # make_fake dir prog ...: Make fake programs prog in dir
+        make_fake () {
+            local dir=$1
+            shift
+            mkdir -p "$dir" &&
+            for prog in "$@"; do
+                touch "$dir/$prog" && chmod +x "$dir/$prog"
+            done
+        }
+        # make_perl status: Make a fake perl in fakeperl/ that exits
+        # with status for the check "perl -MCWB -e 1" (0: Perl finds
+        # CWB.pm) and otherwise runs the real perl
+        make_perl () {
+            mkdir -p fakeperl && {
+                echo '#! /bin/sh'
+                echo "if [ \"\$1\" = -MCWB ]; then exit $1; fi"
+                echo "exec $(command -v perl) \"\$@\""
+            } > fakeperl/perl &&
+            chmod +x fakeperl/perl
+        }
+        # show_vars var ...: Output the values of shell variables var
+        # after loading shlib, one per line, with $PWD replaced with "."
+        show_vars () {
+            local code=
+            for var in "$@"; do
+                code="$code echo \"$var=\$$var\";"
+            done
+            shlib-call --eval "$code" | sed -e "s|$PWD|.|g"
+        }
+
+
+# Finding CWB directories
+
+- name: 'shlib/cwb.sh: cwb_bindir from $PATH'
+  input:
+    cmdline: |
+      . ./funcs.sh && make_fake bin cwb-describe-corpus &&
+      PATH=$PWD/bin:$PATH show_vars cwb_bindir
+  output:
+    stdout: |
+      cwb_bindir=./bin
+    stderr: ''
+
+- name: 'shlib/cwb.sh: cwb_bindir from default_cwb_bindirs before $PATH'
+  input:
+    cmdline: |
+      . ./funcs.sh &&
+      make_fake bin cwb-describe-corpus &&
+      make_fake def cwb-describe-corpus &&
+      PATH=$PWD/bin:$PATH default_cwb_bindirs="/nonexistent $PWD/def" \
+          show_vars cwb_bindir
+  output:
+    stdout: |
+      cwb_bindir=./def
+
+- name: 'shlib/cwb.sh: cwb_bindir from CWB_BINDIR'
+  input:
+    cmdline: |
+      . ./funcs.sh && make_fake bin cwb-describe-corpus &&
+      PATH=$PWD/bin:$PATH CWB_BINDIR=/opt/cwb/bin show_vars cwb_bindir
+  output:
+    stdout: |
+      cwb_bindir=/opt/cwb/bin
+
+- name: 'shlib/cwb.sh: cwb_perl_bindir and cwb_perl_libdir from $PATH'
+  input:
+    # If Perl does not find CWB.pm, it is searched for under the parent
+    # of the directory of cwb-make
+    cmdline: |
+      . ./funcs.sh && make_fake cwb-perl/bin cwb-make && make_perl 1 &&
+      mkdir -p cwb-perl/lib/perl5 && touch cwb-perl/lib/perl5/CWB.pm &&
+      PATH=$PWD/fakeperl:$PWD/cwb-perl/bin:$PATH PERL5LIB= \
+          show_vars cwb_perl_bindir cwb_perl_libdir PERL5LIB
+  output:
+    stdout: |
+      cwb_perl_bindir=./cwb-perl/bin
+      cwb_perl_libdir=./cwb-perl/lib/perl5
+      PERL5LIB=./cwb-perl/lib/perl5
+
+- name: 'shlib/cwb.sh: No CWB.pm search if Perl finds it'
+  input:
+    # With cwb-make found on $PATH, CWB.pm is not searched for if Perl
+    # finds it without PERL5LIB
+    cmdline: |
+      . ./funcs.sh && make_fake cwb-perl/bin cwb-make && make_perl 0 &&
+      mkdir -p cwb-perl/lib/perl5 && touch cwb-perl/lib/perl5/CWB.pm &&
+      PATH=$PWD/fakeperl:$PWD/cwb-perl/bin:$PATH PERL5LIB= \
+          show_vars cwb_perl_bindir cwb_perl_libdir PERL5LIB
+  output:
+    stdout: |
+      cwb_perl_bindir=./cwb-perl/bin
+      cwb_perl_libdir=
+      PERL5LIB=
+
+- name: 'shlib/cwb.sh: No CWB.pm search under / or /usr'
+  input:
+    # With cwb-make in /bin or /usr/bin, CWB.pm is not searched for
+    # under / or /usr (nor in the current directory, as an unquoted
+    # empty directory argument to find would do)
+    cmdline: |
+      . ./funcs.sh && make_perl 1 &&
+      mkdir -p lib && touch lib/CWB.pm &&
+      for dir in /bin /usr/bin; do
+          PATH=$PWD/fakeperl:$PATH PERL5LIB= CWB_PERL_BINDIR=$dir \
+              show_vars cwb_perl_libdir
+      done
+  output:
+    stdout: |
+      cwb_perl_libdir=
+      cwb_perl_libdir=
+
+- name: 'shlib/cwb.sh: CWB.pm searched for in default directory'
+  input:
+    # With cwb-make found in default_cwb_bindirs, CWB.pm is searched
+    # for even if Perl finds it, so that the library matching the
+    # scripts is used
+    cmdline: |
+      . ./funcs.sh && make_fake cwb-perl/bin cwb-make && make_perl 0 &&
+      mkdir -p cwb-perl/lib/perl5 && touch cwb-perl/lib/perl5/CWB.pm &&
+      PATH=$PWD/fakeperl:$PATH PERL5LIB= \
+          default_cwb_bindirs=$PWD/cwb-perl/bin \
+          show_vars cwb_perl_bindir cwb_perl_libdir
+  output:
+    stdout: |
+      cwb_perl_bindir=./cwb-perl/bin
+      cwb_perl_libdir=./cwb-perl/lib/perl5
+
+- name: 'shlib/cwb.sh: No CWB.pm search without CWB Perl directory'
+  input:
+    # CWB.pm is not searched for in the current directory if cwb-make
+    # is not found. Use a $PATH without cwb-make (skipped if it is in
+    # /usr/bin or /bin); shlib-call is run with its full path.
+    cmdline: |
+      . ./funcs.sh &&
+      mkdir -p lib && touch lib/CWB.pm &&
+      shlib_call=$(command -v shlib-call) &&
+      PATH=/usr/bin:/bin "$shlib_call" --eval \
+          'echo "cwb_perl_bindir=$cwb_perl_bindir"
+           echo "cwb_perl_libdir=$cwb_perl_libdir"'
+  output:
+    stdout: |
+      cwb_perl_bindir=
+      cwb_perl_libdir=
+  status: >-
+    skipif: os.path.exists('/usr/bin/cwb-make')
+    or os.path.exists('/bin/cwb-make')
