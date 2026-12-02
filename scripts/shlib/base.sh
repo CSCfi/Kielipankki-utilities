@@ -4,6 +4,9 @@
 #
 # Generic initialization code for Bourne shell scripts: temporary
 # directory and tab and newline characters
+#
+# Also loads shlib/cleanup.sh, which removes the temporary directory
+# at exit.
 
 
 # The tab character
@@ -70,4 +73,24 @@ if [ "x$tmpdir" = "x" ]; then
     )
     tmpdir=$(echo $tmpdir_cands | cut -d' ' -f$tmpdir_num)
 fi
-tmp_prefix=$tmpdir/$progname.$$
+
+# Private temporary directory for this run (mode 700, so other users
+# cannot read the temporary files or create files with the same
+# names), removed at exit by cleanup in shlib/cleanup.sh. $tmp_prefix
+# is the prefix of temporary file names in it. If the directory
+# cannot be created, exit with an error: falling back to predictable
+# file names in a shared $tmpdir would be unsafe, and writing files
+# there would probably fail anyway.
+_shlib_tmpdir=$(mktemp -d "$tmpdir/$progname.XXXXXXXX" 2> /dev/null)
+if [ "x$_shlib_tmpdir" = x ]; then
+    # shlib/msgs.sh (error) is not necessarily loaded yet
+    echo "$progname: Cannot create a temporary directory in $tmpdir" >&2
+    exit 1
+fi
+tmp_prefix=$_shlib_tmpdir/tmp
+
+
+# Load shlib/cleanup.sh, so that the temporary directory is removed
+# at exit even if the script does not require it explicitly
+shlib_required_libs="cleanup"
+. $_shlibdir/loadlibs.sh

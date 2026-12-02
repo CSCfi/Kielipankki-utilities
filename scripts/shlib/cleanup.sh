@@ -50,15 +50,15 @@ kill_descendants () {
 
 # cleanup
 #
-# Call call_cleanup_funcs, remove temporary files unless
+# Call call_cleanup_funcs, remove the temporary directory unless
 # $cleanup_on_exit is empty or $SHLIB_KEEP_TEMPFILES is non-empty, and
 # kill descendant processes.
 cleanup () {
     call_cleanup_funcs
-    if [ "x$tmp_prefix" != "x" ] && [ "x$cleanup_on_exit" != x ] &&
-	   [ "x$SHLIB_KEEP_TEMPFILES" = x ];
+    if [ "x$cleanup_on_exit" != x ] && [ "x$SHLIB_KEEP_TEMPFILES" = x ] &&
+           [ "x$_shlib_tmpdir" != x ]
     then
-	rm -rf $tmp_prefix.*
+        rm -rf "$_shlib_tmpdir"
     fi
     # Register a no-op handler for SIGTERM, so that kill does not
     # trigger it recursively

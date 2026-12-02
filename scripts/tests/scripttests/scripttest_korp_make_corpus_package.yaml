@@ -174,3 +174,21 @@
     stdout: |
       NAME "Other"
     stderr: *package-stderr
+
+- name: 'korp-make-corpus-package.sh: --target-corpus-root'
+  input:
+    # The registry file with the data directory under the target
+    # corpus root is made in a directory under the temporary
+    # directory, which is removed at exit
+    cmdline: |
+      . ./funcs.sh && build_corpus && mkdir tmp &&
+      LOCAL_SCRATCH= TMPDIR=$PWD/tmp \
+          make_package --target-corpus-root /target &&
+      tar xzOf corpora/pkgs/testcorp/*.tgz --wildcards '*/registry/testcorp' |
+          grep '^HOME' &&
+      ls -A tmp
+  output:
+    returncode: 0
+    stdout: |
+      HOME /target/data/testcorp
+    stderr: *package-stderr

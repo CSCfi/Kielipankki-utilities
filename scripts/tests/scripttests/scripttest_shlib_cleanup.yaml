@@ -1,0 +1,75 @@
+
+# scripttestlib tests for shlib/cleanup.sh, using shlib-call
+#
+# The temporary directory is chosen with TMPDIR, set in the command
+# lines to tmp under the test directory (LOCAL_SCRATCH would take
+# precedence, so it is set to empty; see also
+# scripttest_shlib_base.yaml). Each test creates a temporary file
+# with $tmp_prefix and lists the contents of tmp after the run.
+
+
+- defaults:
+    input:
+      shell: true
+      envvars:
+        LOCAL_SCRATCH: ''
+        SHLIB_KEEP_TEMPFILES: ''
+        debug: ''
+    output:
+      stderr: ''
+
+
+- name: 'shlib/cleanup.sh: Remove the temporary directory at exit'
+  input:
+    cmdline: |
+      mkdir tmp &&
+      TMPDIR=$PWD/tmp shlib-call --eval 'touch "$tmp_prefix.x"' &&
+      ls -A tmp
+  output:
+    stdout: ''
+    returncode: 0
+
+- name: 'shlib/cleanup.sh: Remove the temporary directory on error'
+  input:
+    cmdline: |
+      mkdir tmp &&
+      TMPDIR=$PWD/tmp shlib-call --eval 'touch "$tmp_prefix.x"; error Fail'
+      status=$?
+      ls -A tmp
+      exit $status
+  output:
+    stdout: ''
+    stderr: "shlib-call: Fail\n"
+    returncode: 1
+
+- name: 'shlib/cleanup.sh: Remove the temporary directory with only base loaded'
+  input:
+    # shlib/base.sh loads shlib/cleanup.sh
+    cmdline: |
+      mkdir tmp &&
+      TMPDIR=$PWD/tmp shlib-call --libs base --eval 'touch "$tmp_prefix.x"' &&
+      ls -A tmp
+  output:
+    stdout: ''
+    returncode: 0
+
+- name: 'shlib/cleanup.sh: Keep the temporary directory with SHLIB_KEEP_TEMPFILES'
+  input:
+    cmdline: |
+      mkdir tmp &&
+      TMPDIR=$PWD/tmp SHLIB_KEEP_TEMPFILES=1 \
+          shlib-call --eval 'touch "$tmp_prefix.x"' &&
+      ls -A tmp/*
+  output:
+    stdout: "tmp.x\n"
+    returncode: 0
+
+- name: 'shlib/cleanup.sh: Keep the temporary directory with debug'
+  input:
+    cmdline: |
+      mkdir tmp &&
+      TMPDIR=$PWD/tmp debug=1 shlib-call --eval 'touch "$tmp_prefix.x"' &&
+      ls -A tmp/*
+  output:
+    stdout: "tmp.x\n"
+    returncode: 0

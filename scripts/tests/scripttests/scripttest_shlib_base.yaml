@@ -1,0 +1,58 @@
+
+# scripttestlib tests for shlib/base.sh, using shlib-call
+#
+# The temporary directory is chosen with TMPDIR, set in the command
+# lines to tmp under the test directory (LOCAL_SCRATCH would take
+# precedence, so it is set to empty). The paths under the test
+# directory are output relative to it, by replacing $PWD with ".".
+# The removal of the temporary directory is tested in
+# scripttest_shlib_cleanup.yaml.
+
+
+- defaults:
+    input:
+      shell: true
+      envvars:
+        LOCAL_SCRATCH: ''
+        SHLIB_KEEP_TEMPFILES: ''
+
+
+- name: 'shlib/base.sh: tmp_prefix in a private temporary directory'
+  input:
+    cmdline: |
+      mkdir tmp &&
+      TMPDIR=$PWD/tmp shlib-call --eval '
+          echo "$tmp_prefix" | sed -e "s|$PWD|.|"
+          test "${tmp_prefix%/tmp}" = "$_shlib_tmpdir" &&
+          stat -c %a "$_shlib_tmpdir"'
+  output:
+    stdout:
+      regex: '^\./tmp/shlib-call\.[A-Za-z0-9]{8}/tmp\n700\n$'
+    stderr: ''
+    returncode: 0
+
+- name: 'shlib/base.sh: Separate temporary directories for concurrent runs'
+  input:
+    cmdline: |
+      mkdir tmp &&
+      TMPDIR=$PWD/tmp SHLIB_KEEP_TEMPFILES=1 shlib-call --eval '
+          TMPDIR=$PWD/tmp SHLIB_KEEP_TEMPFILES=1 shlib-call --eval :' &&
+      ls tmp | wc -l
+  output:
+    stdout: "2\n"
+    stderr: ''
+
+- name: 'shlib/base.sh: Exit with an error if mktemp fails'
+  input:
+    # A fake mktemp that fails: no predictable temporary file names are
+    # used instead
+    cmdline: |
+      mkdir tmp bin &&
+      printf '#! /bin/sh\nexit 1\n' > bin/mktemp && chmod +x bin/mktemp &&
+      PATH=$PWD/bin:$PATH TMPDIR=$PWD/tmp shlib-call --eval 'echo x' \
+          2> stderr.out
+      echo $? && sed -e "s|$PWD|.|g" stderr.out
+  output:
+    stdout: |
+      1
+      shlib-call: Cannot create a temporary directory in ./tmp
