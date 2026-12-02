@@ -46,7 +46,8 @@ Options:
                   (.info file) or all (all of the above) (default: $convert_types)
   -c, --corpus-root DIR
                   use DIR as the root directory of corpus files for the
-                  source files (CORPUS_ROOT) (default: $corpus_root)
+                  source files (CORPUS_ROOT) and DIR/registry as the CWB
+                  registry (default: $corpus_root)
   -t, --tsv-dir DIRTEMPL
                   use DIRTEMPL as the directory template to which to write
                   Korp MySQL TSV data files; DIRTEMPL is a directory name

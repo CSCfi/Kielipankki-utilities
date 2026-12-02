@@ -11,9 +11,8 @@
 #
 # Each test builds corpus testcorp under corpora/ in the test
 # directory: the VRT and TSV files are under corpora/vrt/testcorp.
-# CORPUS_REGISTRY is set to empty, as korp-make would otherwise write
-# the registry file to the registry directory in an inherited
-# CORPUS_REGISTRY instead of corpora/registry.
+# CORPUS_REGISTRY is set to empty, as korp-make would otherwise warn
+# that it overrides an inherited CORPUS_REGISTRY with corpora/registry.
 # CWB data is checked by writing the output of cwb-describe-corpus and
 # cwb-decode to files in the command line.
 #
@@ -171,6 +170,48 @@
     file:in.vrt: *vrt-basic
   output:
     stdout: *attrs-basic
+
+- name: 'korp-make: -c overrides an inherited CORPUS_REGISTRY'
+  input:
+    # The registry file is written to corpora/registry, not to the
+    # directory in CORPUS_REGISTRY
+    cmdline: |
+      CORPUS_REGISTRY=$PWD/other/registry \
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      ls corpora/registry &&
+      test ! -e other
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: "testcorp\n"
+    stderr:
+      regex: |-
+        ^korp-make: Warning: Using registry directory .*/corpora/registry instead of .*/other/registry in environment variable CORPUS_REGISTRY\n$
+
+- name: 'korp-make: Inherited CORPUS_REGISTRY is passed to subscripts'
+  input:
+    # Without -c, korp-make uses the inherited CORPUS_REGISTRY, and so
+    # do korp-convert-timedata.sh and korp-make-corpus-package.sh,
+    # although korp-make passes them its corpus root with
+    # --corpus-root: the time data is extracted and the package created
+    # from the corpus in other/registry
+    cmdline: |
+      mkdir other &&
+      CORPUS_ROOT=$PWD/corpora CORPUS_REGISTRY=$PWD/other/registry \
+      korp-make --no-logging --quiet --no-wordpicture testcorp in.vrt \
+          > /dev/null 2> stderr.out &&
+      ! grep 'registry' stderr.out &&
+      ls other/registry corpora/vrt/testcorp/testcorp_timedata.tsv.gz &&
+      tar tzf corpora/pkgs/testcorp/*.tgz | grep -c '/registry/testcorp$'
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: |
+      corpora/vrt/testcorp/testcorp_timedata.tsv.gz
+
+      other/registry:
+      testcorp
+      1
+    returncode: 0
 
 - name: 'korp-make: Basic build'
   input:

@@ -51,7 +51,8 @@ optspecs='
 
 c|corpus-root=DIR "$corpus_root" { set_corpus_root "$1" }
     use DIR as the root directory of corpus files for the source files
-    (CORPUS_ROOT)
+    (CORPUS_ROOT) and DIR/registry as the CWB registry, unless
+    --registry is specified
 target-corpus-root=DIR "CORPUS_ROOT"
     use DIR as the root directory of corpus files for the target files
     (to adjust paths in the corpus registry files)

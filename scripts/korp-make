@@ -109,8 +109,9 @@ no-logging !logging
 
 c|corpus-root=DIR "$corpus_root" { set_corpus_root "$1" }
     use DIR as the root directory of corpus files; the CWB registry
-    directory is DIR/registry (created if needed), unless the
-    environment variable CORPUS_REGISTRY is set
+    directory is DIR/registry (created if needed), also if the
+    environment variable CORPUS_REGISTRY is set, unless the
+    environment variable CORPUS_ROOT is also DIR
 tsv-dir=DIR "CORPUS_ROOT/$tsv_subdir" tsvdir
     output database tables as TSV files to DIR
 

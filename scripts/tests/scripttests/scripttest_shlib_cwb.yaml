@@ -164,3 +164,111 @@
   status: >-
     skipif: os.path.exists('/usr/bin/cwb-make')
     or os.path.exists('/bin/cwb-make')
+
+
+# set_corpus_root and set_corpus_registry
+#
+# The command line in --eval is in single quotes, so that the variables
+# are expanded by shlib-call.
+
+- name: 'shlib/cwb.sh: set_corpus_root: No inherited CORPUS_REGISTRY'
+  input:
+    cmdline: |
+      shlib-call --eval 'set_corpus_root /a
+          echo "$CORPUS_ROOT $CORPUS_REGISTRY $cwb_regdir"'
+    envvars:
+      CORPUS_REGISTRY: ''
+  output:
+    stdout: "/a /a/registry /a/registry\n"
+    stderr: ''
+
+- name: 'shlib/cwb.sh: set_corpus_root: Override inherited CORPUS_REGISTRY'
+  input:
+    cmdline: |
+      shlib-call --eval 'set_corpus_root /a
+          echo "$CORPUS_ROOT $CORPUS_REGISTRY $cwb_regdir"'
+    envvars:
+      CORPUS_REGISTRY: /b/registry
+  output:
+    stdout: "/a /a/registry /a/registry\n"
+    stderr: |
+      shlib-call: Warning: Using registry directory /a/registry instead of /b/registry in environment variable CORPUS_REGISTRY
+
+- name: 'shlib/cwb.sh: set_corpus_root: Inherited CORPUS_ROOT keeps CORPUS_REGISTRY'
+  input:
+    # As when a script calls another with its corpus root: the
+    # inherited CORPUS_REGISTRY is kept without a warning
+    cmdline: |
+      shlib-call --eval 'set_corpus_root /a
+          echo "$CORPUS_ROOT $CORPUS_REGISTRY $cwb_regdir"'
+    envvars:
+      CORPUS_ROOT: /a
+      CORPUS_REGISTRY: /b/registry
+  output:
+    stdout: "/a /b/registry /b/registry\n"
+    stderr: ''
+
+- name: 'shlib/cwb.sh: set_corpus_root: Inherited CORPUS_REGISTRY equal to DIR/registry'
+  input:
+    cmdline: |
+      shlib-call --eval 'set_corpus_root /a; echo "$CORPUS_REGISTRY"'
+    envvars:
+      CORPUS_REGISTRY: /a/registry
+  output:
+    stdout: "/a/registry\n"
+    stderr: ''
+
+- name: 'shlib/cwb.sh: set_corpus_root: Called twice'
+  input:
+    # The second call changes the registry derived from the first
+    # one without a warning
+    cmdline: |
+      shlib-call --eval \
+          'set_corpus_root /a; set_corpus_root /c; echo "$CORPUS_REGISTRY"'
+    envvars:
+      CORPUS_REGISTRY: /b/registry
+  output:
+    stdout: "/c/registry\n"
+    stderr:
+      regex: '^shlib-call: Warning: Using registry directory /a/registry instead of /b/registry in environment variable CORPUS_REGISTRY\n$'
+
+- name: 'shlib/cwb.sh: set_corpus_registry before and after set_corpus_root'
+  input:
+    # The registry set with set_corpus_registry is kept regardless of
+    # the order, and without a warning
+    cmdline: |
+      shlib-call --eval 'set_corpus_registry /r; set_corpus_root /a
+          echo "$CORPUS_REGISTRY"
+          set_corpus_root /c; set_corpus_registry /s
+          echo "$CORPUS_REGISTRY $cwb_regdir"'
+    envvars:
+      CORPUS_REGISTRY: /b/registry
+  output:
+    stdout: |
+      /r
+      /s /s
+    stderr: ''
+
+- name: 'shlib/cwb.sh: CORPUS_ROOT and CORPUS_REGISTRY inherited'
+  input:
+    # When initializing from the environment, the inherited
+    # CORPUS_REGISTRY is kept
+    cmdline: |
+      shlib-call --eval 'echo "$corpus_root $CORPUS_REGISTRY $cwb_regdir"'
+    envvars:
+      CORPUS_ROOT: /a
+      CORPUS_REGISTRY: /b/registry
+  output:
+    stdout: "/a /b/registry /b/registry\n"
+    stderr: ''
+
+- name: 'shlib/cwb.sh: CORPUS_ROOT inherited without CORPUS_REGISTRY'
+  input:
+    cmdline: |
+      shlib-call --eval 'echo "$corpus_root $CORPUS_REGISTRY $cwb_regdir"'
+    envvars:
+      CORPUS_ROOT: /a
+      CORPUS_REGISTRY: ''
+  output:
+    stdout: "/a /a/registry /a/registry\n"
+    stderr: ''

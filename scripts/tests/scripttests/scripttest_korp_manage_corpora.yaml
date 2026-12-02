@@ -1,0 +1,46 @@
+
+# scripttestlib tests for korp-manage-corpora
+#
+# Each test builds corpus testcorp under corpora/ in the test directory
+# with korp-make, so the tests require CWB and CWB/Perl (see
+# scripttest_korp_make.yaml) and are skipped if cwb-encode is not on
+# $PATH.
+# The functions for building the corpus and showing paths relative to
+# the test directory are in scripts/tests/korp-test-funcs.sh, which
+# also replaces MySQL with a fake client that always fails, so that
+# the tests never access a real Korp database.
+
+
+- defaults:
+    input:
+      shell: true
+      envvars:
+        CORPUS_REGISTRY: ''
+      timeout: 120
+      file:in.vrt: |
+        <!-- #vrt positional-attributes: word lemma -->
+        <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+        <sentence>
+        Kissa	kissa
+        nukkui	nukkua
+        </sentence>
+        </text>
+    status: 'skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0'
+
+
+- name: 'korp-manage-corpora: --corpus-root overrides an inherited CORPUS_REGISTRY'
+  input:
+    # The corpus in corpora/registry is copied (without the database)
+    cmdline: |
+      . korp-test-funcs.sh && build_corpus &&
+      CORPUS_REGISTRY=$PWD/other/registry \
+      korp-manage-corpora --corpus-root "$PWD/corpora" \
+          --components "data registry" copy testcorp testcopy 2>&1 | rel &&
+      ls corpora/data &&
+      grep '^ID' corpora/registry/testcopy
+  output:
+    stdout:
+      regex: |-
+        ^korp-manage-corpora: Warning: Using registry directory \./corpora/registry instead of \./other/registry in environment variable CORPUS_REGISTRY\nCopying corpus testcorp to testcopy\ntestcopy\ntestcorp\nID +testcopy\n$
+    stderr: ''
+    returncode: 0

@@ -62,30 +62,77 @@ list_corpora () {
     return $retval
 }
 
+# The source of the current CWB corpus registry directory: "env"
+# (inherited CORPUS_REGISTRY), "root" (derived from the corpus root
+# directory) or "option" (set with set_corpus_registry, typically from
+# a command-line option)
+_corpus_registry_source=
+if [ "x$CORPUS_REGISTRY" != x ]; then
+    _corpus_registry_source=env
+fi
+# The inherited CORPUS_ROOT: set_corpus_root keeps an inherited
+# CORPUS_REGISTRY if the corpus root is the same, as when a script
+# passes its corpus root to another (with -c)
+_corpus_root_inherited=$CORPUS_ROOT
+
+# _set_corpus_registry dir source
+#
+# Set the CWB corpus registry directory (CORPUS_REGISTRY, cwb_regdir)
+# to dir and its source to source.
+_set_corpus_registry () {
+    CORPUS_REGISTRY=$1
+    export CORPUS_REGISTRY
+    cwb_regdir=$CORPUS_REGISTRY
+    _corpus_registry_source=$2
+}
+
 # set_corpus_registry dir
 #
 # Set the CWB corpus registry directory (CORPUS_REGISTRY, cwb_regdir)
-# to dir.
+# to dir. A subsequent set_corpus_root does not change it.
 set_corpus_registry () {
-    CORPUS_REGISTRY=$1
-    export CORPUS_REGISTRY
-    corpus_registry_set=1
-    cwb_regdir=$CORPUS_REGISTRY
+    _set_corpus_registry "$1" option
 }
 
-# set_corpus_root dir
+# set_corpus_root [--keep-env-registry] dir
 #
 # Set the CWB corpus root directory (corpus_root) to dir and export it
-# as CORPUS_ROOT. Also set CORPUS_REGISTRY to dir/registry unless
-# already set externally (in which case set cwb_regdir to
-# $CORPUS_REGISTRY).
+# as CORPUS_ROOT. Also set CORPUS_REGISTRY (and cwb_regdir) to
+# dir/registry, unless set with set_corpus_registry. An inherited
+# CORPUS_REGISTRY is overridden with a warning if it differs from
+# dir/registry, unless dir is the inherited CORPUS_ROOT (typically
+# when a script calls another with its corpus root) or
+# --keep-env-registry is specified (used when initializing from the
+# environment variable CORPUS_ROOT or defaults); in those cases, it is
+# kept.
 set_corpus_root () {
+    local keep_env_registry msg
+    if [ "x$1" = "x--keep-env-registry" ]; then
+        keep_env_registry=1
+        shift
+    fi
     CORPUS_ROOT=$1
     export CORPUS_ROOT
     corpus_root=$1
-    if [ "x$CORPUS_REGISTRY" = x ] || [ "x$corpus_registry_set" != "x" ]; then
-	set_corpus_registry "$corpus_root/registry"
-    fi
+    case $_corpus_registry_source in
+        option )
+            ;;
+        env )
+            if [ "x$keep_env_registry" = x ] &&
+                   [ "$corpus_root" != "$_corpus_root_inherited" ]
+            then
+                if [ "$CORPUS_REGISTRY" != "$corpus_root/registry" ]; then
+                    msg="Using registry directory $corpus_root/registry"
+                    msg="$msg instead of $CORPUS_REGISTRY in environment"
+                    warn "$msg variable CORPUS_REGISTRY"
+                fi
+                _set_corpus_registry "$corpus_root/registry" root
+            fi
+            ;;
+        * )
+            _set_corpus_registry "$corpus_root/registry" root
+            ;;
+    esac
     cwb_regdir=$CORPUS_REGISTRY
 }
 
@@ -1654,7 +1701,8 @@ get_attr_num () {
 # Initialize variables
 
 # Root directory, relative to which the corpus directory resides
-set_corpus_root ${CORPUS_ROOT:-$(find_existing_dir -d "" $default_corpus_roots)}
+set_corpus_root --keep-env-registry \
+    ${CORPUS_ROOT:-$(find_existing_dir -d "" $default_corpus_roots)}
 
 # _cwb_prog_dir_on_path prog
 #
