@@ -1,0 +1,78 @@
+
+# scripttestlib tests for vrt-add-name-attrs.sh
+#
+# The tests build corpus testcorp with legacy NER tags (positional
+# attribute nertag) under corpora/ in the test directory with
+# korp-make, which also adds the name attributes from nertag. The
+# tests thus require CWB and CWB/Perl (see scripttest_korp_make.yaml)
+# and are skipped if cwb-encode is not on $PATH.
+#
+# vrt-add-name-attrs.sh has no option for the corpus root, so
+# CORPUS_ROOT is set in the command lines. The command lines also add
+# vrt-tools to $PATH for vrt-convert-chars, used to decode the output
+# of cwb-decode.
+#
+# The functions for building the corpus are in
+# scripts/tests/korp-test-funcs.sh, which also replaces MySQL with a
+# fake client that always fails, so that the tests never access a real
+# Korp database.
+
+
+- defaults:
+    input:
+      shell: true
+      envvars:
+        CORPUS_REGISTRY: ''
+      timeout: 120
+      file:in.vrt: |
+        <!-- #vrt positional-attributes: word lemma nertag -->
+        <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+        <sentence>
+        Matti	Matti	EnamexPrsHum/
+        asuu	asua	_
+        Uudessa	uusi	EnamexLocGpl
+        Kaupungissa	Kaupunki	/EnamexLocGpl
+        .	.	_
+        </sentence>
+        </text>
+    status: 'skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0'
+
+
+- name: 'vrt-add-name-attrs.sh: Regenerate from a new name VRT file'
+  input:
+    # The name attributes added by korp-make are regenerated with
+    # --force from a base VRT file (word and lemma) and a name VRT file
+    # with different NER tags: nertag, nerbio and ne get the new
+    # values, and the old compressed nertag and nerbio data are not
+    # used (or reported as an error by cwb-huffcode)
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      export CORPUS_ROOT=$PWD/corpora &&
+      . korp-test-funcs.sh && build_corpus &&
+      grep -v "^<!--" in.vrt | cut -f1,2 > base.vrt &&
+      vrt-add-name-attrs.sh --force testcorp base.vrt names.vrt \
+          > /dev/null 2> stderr.out &&
+      grep -v 'already appear to exist' stderr.out;
+      cwb-decode -r corpora/registry -C testcorp -P word -P nertag -P nerbio \
+          -S ne:0+name+fulltype |
+          vrt-convert-chars --decode
+    file:names.vrt: |
+      <text>
+      <sentence>
+      Matti	EnamexOrgCrp/
+      asuu	_
+      Uudessa	_
+      Kaupungissa	_
+      .	_
+      </sentence>
+      </text>
+  output:
+    stdout: |
+      <ne name="Matti" fulltype="EnamexOrgCrp">
+      Matti	EnamexOrgCrp/	B
+      </ne>
+      asuu	_	O
+      Uudessa	_	O
+      Kaupungissa	_	O
+      .	_	O
+    returncode: 0

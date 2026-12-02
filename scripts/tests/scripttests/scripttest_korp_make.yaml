@@ -488,13 +488,10 @@
     # The names VRT file is not removed
     stdout: |
       corpora/vrt/testcorp/testcorp_names.vrt.gz
-    # Ignore the message from cwb-huffcode and cwb-compress-rdx run by
-    # vrt-add-name-attrs.sh on nertag, which cwb-make has already
-    # compressed
-    stderr:
-      value: ''
-      transform-actual:
-        filter-out: 'Index compression requires the REVCORP component\n'
+    # vrt-add-name-attrs.sh indexes only nerbio, not nertag already
+    # compressed by cwb-make, so cwb-huffcode and cwb-compress-rdx do
+    # not output "Index compression requires the REVCORP component"
+    stderr: ''
     file:describe.out: |
       p-ATT word
       p-ATT ref
