@@ -1124,7 +1124,6 @@ filter_and_reorder_posattrs () {
 }
 
 generate_input () {
-    # TODO: Set initial_vrt_posattrs here too
     existing_token_count=$(get_corpus_token_count $corpus)
     echo_verb "  $existing_token_count tokens in the existing data"
     run_cmd $cwbdata2vrt $corpus > $vrt_file || return
