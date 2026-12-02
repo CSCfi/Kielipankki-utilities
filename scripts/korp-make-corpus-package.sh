@@ -967,7 +967,8 @@ make_tar_excludes () {
 set_archive_name () {
     local corpus_date archive_num
     corpus_date=$(get_corpus_date $corpus_files)
-    mkdir_perms $pkgdir/$corpus_name
+    mkdir_perms $pkgdir/$corpus_name ||
+        error "Cannot create package directory $pkgdir/$corpus_name"
     archive_basename=${corpus_name}_${archive_type_name}_$corpus_date$newer_suff
     archive_name=$pkgdir/$corpus_name/$archive_basename.$archive_ext
     archive_num=0
@@ -992,9 +993,11 @@ make_dir_transforms () {
     safe_echo "$dir_transforms"
 }
 
-# Create Korp corpus package.
+# Create Korp corpus package. Exit with an error if tar fails (exit
+# code 2 or more), removing the partial package; only warn if tar
+# reports that a file changed while being archived (exit code 1).
 create_package () {
-    local dir_transforms
+    local dir_transforms tar_status msg
     set_archive_name
     dir_transforms="$(make_dir_transforms)"
     tar cvp --group=$filegroup --mode=g+rwX,o+rX $tar_compress_opt \
@@ -1004,9 +1007,19 @@ create_package () {
         --ignore-failed-read --sort=name \
         $tar_newer_opt \
         --show-transformed-names $corpus_files
+    tar_status=$?
+    if [ $tar_status -ge 2 ]; then
+        rm -f "$archive_name"
+        msg="Creating corpus package $archive_name failed"
+        error $tar_status "$msg (tar exit code $tar_status)"
+    elif [ $tar_status = 1 ]; then
+        warn "Some files changed while creating corpus package $archive_name"
+    fi
     # Set group and permissions
-    chgrp $filegroup $archive_name
-    chmod a-w $archive_name
+    chgrp $filegroup $archive_name ||
+        warn "Cannot set the group of $archive_name to $filegroup"
+    chmod a-w $archive_name ||
+        warn "Cannot make $archive_name read-only"
     echo "
     Created corpus package $archive_name"
 }

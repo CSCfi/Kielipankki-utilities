@@ -1,0 +1,144 @@
+
+# scripttestlib tests for korp-make-corpus-package.sh
+#
+# Each test first builds corpus testcorp under corpora/ in the test
+# directory with korp-make --no-package, so the tests require CWB and
+# CWB/Perl (see scripttest_korp_make.yaml) and are skipped if
+# cwb-encode is not on $PATH. The shell functions for building the
+# corpus and creating the package are in funcs.sh, sourced in the
+# command lines. The package is created in corpora/pkgs, and the
+# output of tar (the list of files in the package) is discarded.
+#
+# The member names in the package begin with
+# testcorp_korp_YYYYMMDD_HHMMSS/, where the date is that of the corpus
+# data files, so the tests remove the prefix when listing the members.
+
+
+- defs:
+    # Standard error of a successful run without documentation
+    - &package-stderr |
+      korp-make-corpus-package.sh: Warning: No readme file included
+      korp-make-corpus-package.sh: Warning: No documentation included
+      korp-make-corpus-package.sh: Warning: No conversion scripts included
+      tar: Removing leading `/' from member names
+      tar: Removing leading `/' from hard link targets
+
+
+- defaults:
+    input:
+      shell: true
+      envvars:
+        CORPUS_REGISTRY: ''
+      timeout: 120
+      file:in.vrt: |
+        <!-- #vrt positional-attributes: word lemma -->
+        <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+        <sentence>
+        Kissa	kissa
+        nukkui	nukkua
+        </sentence>
+        </text>
+      file:funcs.sh: |
+        # Build testcorp and compress its VRT file as korp-make would
+        # before packaging
+        build_corpus () {
+            korp-make -c "$PWD/corpora" --no-package --no-logging \
+                --quiet --no-wordpicture --no-lemgrams testcorp in.vrt &&
+            gzip corpora/vrt/testcorp/testcorp.vrt
+        }
+        # Create a package of testcorp with the options used by
+        # korp-make
+        make_package () {
+            korp-make-corpus-package.sh --corpus-root "$PWD/corpora" \
+                --tsv-dir "$PWD/corpora/vrt/testcorp" \
+                --database-format tsv --compress gzip \
+                --vrt-file corpora/vrt/testcorp/testcorp.vrt.gz \
+                testcorp > /dev/null
+        }
+        # List the members of the package without the directory prefix
+        # and the data files other than .info
+        list_package () {
+            tar tzf corpora/pkgs/testcorp/*.tgz |
+            sed -e 's,^testcorp_korp_[0-9_]*/,,' |
+            grep -v '^data/testcorp/[^.]' |
+            LC_ALL=C sort
+        }
+    status: 'skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0'
+
+
+- name: 'korp-make-corpus-package.sh: Create a package'
+  input:
+    cmdline: . ./funcs.sh && build_corpus && make_package && list_package
+  output:
+    returncode: 0
+    stdout: |
+      data/testcorp/
+      data/testcorp/.info
+      registry/testcorp
+      sql/testcorp/testcorp_timedata.tsv.gz
+      sql/testcorp/testcorp_timedata_date.tsv.gz
+      vrt/testcorp/testcorp.vrt.gz
+    stderr: *package-stderr
+
+- name: 'korp-make-corpus-package.sh: Error if package directory cannot be created'
+  input:
+    # The package directory corpora/pkgs/testcorp cannot be created in
+    # a read-only corpora/pkgs
+    cmdline: |
+      . ./funcs.sh && build_corpus &&
+      mkdir corpora/pkgs && chmod a-w corpora/pkgs &&
+      make_package
+      rc=$?
+      chmod u+w corpora/pkgs
+      ls -A corpora/pkgs
+      exit $rc
+  output:
+    returncode: 1
+    stdout: ''
+    stderr:
+      regex: |-
+        \nkorp-make-corpus-package.sh: Cannot create package directory .*/corpora/pkgs/testcorp\n$
+  # Root could write to the read-only directory
+  status: >-
+    skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0
+    or os.geteuid() == 0
+
+- name: 'korp-make-corpus-package.sh: Error if tar fails'
+  input:
+    # Make tar fail by using a gzip that fails; the partial package
+    # should be removed
+    cmdline: |
+      . ./funcs.sh && build_corpus && chmod +x fakebin/gzip &&
+      PATH=$PWD/fakebin:$PATH make_package
+      rc=$?
+      ls -A corpora/pkgs/testcorp
+      exit $rc
+    file:fakebin/gzip: |
+      #! /bin/sh
+      cat > /dev/null
+      echo "gzip: Test failure" >&2
+      exit 1
+  output:
+    returncode: 2
+    stdout: ''
+    stderr:
+      regex: |-
+        \ngzip: Test failure\n(.*\n)*korp-make-corpus-package.sh: Creating corpus package .*/corpora/pkgs/testcorp/testcorp_korp_[0-9_]*\.tgz failed \(tar exit code 2\)\n$
+
+- name: 'korp-make-corpus-package.sh: Warn if files change while packaging'
+  input:
+    # A fake tar runs the real tar and then exits with 1, as tar does
+    # if a file changes while being archived: the package is kept
+    cmdline: |
+      . ./funcs.sh && build_corpus && mkdir fakebin &&
+      printf '#! /bin/sh\n%s "$@"\nexit 1\n' "$(command -v tar)" \
+          > fakebin/tar &&
+      chmod +x fakebin/tar &&
+      PATH=$PWD/fakebin:$PATH make_package &&
+      ls corpora/pkgs/testcorp | grep -c '\.tgz$'
+  output:
+    returncode: 0
+    stdout: "1\n"
+    stderr:
+      regex: |-
+        \nkorp-make-corpus-package.sh: Warning: Some files changed while creating corpus package .*/corpora/pkgs/testcorp/testcorp_korp_[0-9_]*\.tgz\n$

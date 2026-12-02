@@ -400,6 +400,33 @@
     skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0
     or os.geteuid() == 0
 
+- name: 'korp-make: Terminate if creating the package fails'
+  input:
+    # korp-make-corpus-package.sh cannot create the package directory
+    # in a read-only corpora/pkgs; make it writable afterwards for
+    # cleanup
+    cmdline: |
+      mkdir -p corpora/pkgs &&
+      chmod a-w corpora/pkgs &&
+      korp-make -c "$PWD/corpora" --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt > /dev/null
+      status=$?
+      chmod u+w corpora/pkgs
+      exit $status
+    file:in.vrt: *vrt-basic
+  output:
+    returncode: 1
+    stderr:
+      regex: |-
+        \nkorp-make-corpus-package.sh: Cannot create package directory .*/corpora/pkgs/testcorp\nkorp-make: Terminating due to errors in subprocess make_corpus_package \(exit code 1\)\n$
+    # The stage is not marked as done
+    file:corpora/vrt/testcorp/testcorp.stages:
+      not-contains: 'make_corpus_package:'
+  # Root could write to the read-only directory
+  status: >-
+    skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0
+    or os.geteuid() == 0
+
 - name: 'korp-make: Terminate if a VRT processing command fails'
   input:
     cmdline: |
