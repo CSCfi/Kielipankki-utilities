@@ -1525,14 +1525,19 @@ corpus_exists () {
 
 # corpus_id_is_valid corpus
 #
-# Return true if corpus is a valid CWB corpus id: contains only ASCII
-# letters and digits, underscores and hyphens, and begins with an
-# ASCII letter or an underscore.
+# Return true if corpus is a valid CWB corpus id that can be used as a
+# registry file name: is non-empty, contains only lower-case ASCII
+# letters, digits, underscores and hyphens, and begins with a letter
+# or an underscore. (CWB corpus ids are case-insensitive, but the
+# registry file name must be in lower case.)
 corpus_id_is_valid () {
     local corpus
     corpus=$1
-    test "$corpus" = "${corpus#*[!a-zA-Z0-9_-]}" &&
-	test "$corpus" = "${corpus#[0-9-]}"
+    # The letters are listed explicitly, as a range a-z might also
+    # match other letters in some locales (in Bash before 5.0)
+    test "x$corpus" != x &&
+        test "$corpus" = "${corpus#*[!abcdefghijklmnopqrstuvwxyz0-9_-]}" &&
+        test "$corpus" = "${corpus#[0-9-]}"
 }
 
 # fill_corpid_template template corpus

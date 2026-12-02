@@ -49,7 +49,8 @@ Process a VRT file to make a Korp corpus package containing CWB data files and
 MySQL database import files.
 
 The corpus id must be specified either as the first non-option argument or via
-the option --corpus-id.
+the option --corpus-id. It may contain only lower-case ASCII letters, digits,
+underscores and hyphens, and it must begin with a letter or an underscore.
 
 The input files may be either (possibly compressed) VRT files containing
 dependency parse information and name tags, or ZIP or (possibly compressed)
@@ -531,6 +532,12 @@ if [ "x$corpus" = "x" ]; then
     fi
     corpus=$1
     shift
+fi
+
+# The corpus id is used in file names, so check it before using it.
+if ! corpus_id_is_valid "$corpus"; then
+    msg="Invalid corpus id \"$corpus\": only characters a-z, 0-9, _ and -"
+    error "$msg are allowed, and the first character must be a letter or _"
 fi
 
 preprocess_posattrs=

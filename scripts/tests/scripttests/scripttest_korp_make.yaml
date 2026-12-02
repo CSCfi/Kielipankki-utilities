@@ -648,6 +648,30 @@
     skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0
     or os.geteuid() == 0
 
+- name: 'korp-make: Invalid corpus id'
+  input:
+    # Nothing is created under corpora/ (../x would be corpora/x)
+    cmdline: |
+      for id in 'test corp' ../x Testcorp 1corp; do
+          korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+              --no-wordpicture "$id" in.vrt
+          echo "$id: $?"
+      done
+      test ! -e corpora
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: |
+      test corp: 1
+      ../x: 1
+      Testcorp: 1
+      1corp: 1
+    stderr: |
+      korp-make: Invalid corpus id "test corp": only characters a-z, 0-9, _ and - are allowed, and the first character must be a letter or _
+      korp-make: Invalid corpus id "../x": only characters a-z, 0-9, _ and - are allowed, and the first character must be a letter or _
+      korp-make: Invalid corpus id "Testcorp": only characters a-z, 0-9, _ and - are allowed, and the first character must be a letter or _
+      korp-make: Invalid corpus id "1corp": only characters a-z, 0-9, _ and - are allowed, and the first character must be a letter or _
+    returncode: 0
+
 - name: 'korp-make: Terminate if a VRT processing command fails'
   input:
     cmdline: |

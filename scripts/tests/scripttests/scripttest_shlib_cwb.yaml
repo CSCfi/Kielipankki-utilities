@@ -274,6 +274,38 @@
     stderr: ''
 
 
+# corpus_id_is_valid
+
+- name: 'shlib/cwb.sh: corpus_id_is_valid'
+  input:
+    # Only lower-case ASCII letters, digits, _ and - are allowed, and
+    # the first character must be a letter or _
+    cmdline: |
+      shlib-call --eval '
+          for id in testcorp test_corp-2 _corp "" Testcorp test.corp \
+                  "test corp" ../x 1corp -corp kissä; do
+              if corpus_id_is_valid "$id"; then
+                  echo "valid: [$id]"
+              else
+                  echo "invalid: [$id]"
+              fi
+          done'
+  output:
+    stdout: |
+      valid: [testcorp]
+      valid: [test_corp-2]
+      valid: [_corp]
+      invalid: []
+      invalid: [Testcorp]
+      invalid: [test.corp]
+      invalid: [test corp]
+      invalid: [../x]
+      invalid: [1corp]
+      invalid: [-corp]
+      invalid: [kissä]
+    returncode: 0
+
+
 # fill_corpid_template
 
 - name: 'shlib/cwb.sh: fill_corpid_template'

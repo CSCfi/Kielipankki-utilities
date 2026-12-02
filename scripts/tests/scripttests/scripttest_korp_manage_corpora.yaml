@@ -44,3 +44,19 @@
         ^korp-manage-corpora: Warning: Using registry directory \./corpora/registry instead of \./other/registry in environment variable CORPUS_REGISTRY\nCopying corpus testcorp to testcopy\ntestcopy\ntestcorp\nID +testcopy\n$
     stderr: ''
     returncode: 0
+
+- name: 'korp-manage-corpora: Invalid upper-case target corpus id'
+  input:
+    # CWB registry file names must be in lower case, so a target corpus
+    # id with upper-case letters is skipped
+    cmdline: |
+      . korp-test-funcs.sh && build_corpus &&
+      korp-manage-corpora --corpus-root "$PWD/corpora" --verbose \
+          --components "data registry" copy testcorp Testcopy &&
+      ls corpora/registry
+  output:
+    stdout: |
+      testcorp
+    stderr: |
+      korp-manage-corpora: Warning: Skipping corpus testcorp: invalid target corpus id: Testcopy
+    returncode: 0
