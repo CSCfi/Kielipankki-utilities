@@ -402,6 +402,32 @@
     skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0
     or os.geteuid() == 0
 
+- name: 'korp-make: --force removes only the TSV files of the corpus'
+  input:
+    # In a TSV directory shared with other corpora, --force removes the
+    # existing TSV files of testcorp (testcorp_rels.tsv.gz, not
+    # regenerated with --no-wordpicture) but not those of other
+    # corpora, also if their ids begin with testcorp_
+    cmdline: |
+      mkdir tsv &&
+      for f in other_lemgrams testcorp_rels testcorp_x_lemgrams \
+               testcorp_x_rels; do
+          echo x | gzip > tsv/$f.tsv.gz
+      done &&
+      korp-make -c "$PWD/corpora" --tsv-dir "$PWD/tsv" --force \
+          --no-package --no-logging --quiet --no-wordpicture \
+          testcorp in.vrt &&
+      LC_ALL=C ls tsv
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: |
+      other_lemgrams.tsv.gz
+      testcorp_lemgrams.tsv.gz
+      testcorp_timedata.tsv.gz
+      testcorp_timedata_date.tsv.gz
+      testcorp_x_lemgrams.tsv.gz
+      testcorp_x_rels.tsv.gz
+
 - name: 'korp-make: Rerun without input files with suffix _ud2'
   input:
     # The first run (without lemgrams) renames lemma_ud2 and pos_ud2 in

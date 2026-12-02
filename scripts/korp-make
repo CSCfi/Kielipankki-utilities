@@ -634,6 +634,27 @@ input_posattrs_file=${vrt_file%.vrt}.input-posattrs
 # Should the information from a previous run be checked
 check_prev_run=
 
+# The database tables written as TSV files
+# $tsvdir/${corpus}_TABLE.tsv.gz: the word picture relation tables
+# ($wordpict_tables) and all tables ($tsv_tables)
+wordpict_tables="rels rels_dep_rel rels_head_rel rels_rel rels_sentences
+                 rels_strings"
+tsv_tables="lemgrams timedata timedata_date $wordpict_tables"
+
+# tsv_files table ...
+#
+# Output the names of the TSV files of the database tables given as
+# arguments for $corpus in $tsvdir, separated by spaces. The names are
+# listed explicitly, as a pattern such as ${corpus}_* would also match
+# the files of the corpora whose ids begin with ${corpus}_ in a shared
+# TSV directory.
+tsv_files () {
+    local table
+    for table in "$@"; do
+        printf '%s ' "$tsvdir/${corpus}_$table.tsv.gz"
+    done
+}
+
 verbose_opt=
 if [ "x$verbose" != x ]; then
     verbose_opt=--verbose
@@ -651,7 +672,7 @@ remove_existing_data () {
     if [ "x$augment_data" = x ]; then
         # If not augmenting, also remove generated corpus data
         echo_verb "Removing existing corpus data because of --force"
-        rm -f $datadir/* $cwb_regdir/$corpus $tsvdir/$corpus_*.tsv.gz
+        rm -f $datadir/* $cwb_regdir/$corpus $(tsv_files $tsv_tables)
     fi
 }
 
