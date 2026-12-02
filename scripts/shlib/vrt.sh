@@ -81,12 +81,14 @@ vrt_make_posattr_comment () {
 # with a comment listing posattr_names as the attribute names. The
 # validity of posattr_names is not checked in any way. If vrt_file is
 # not specified, read from stdin. If the input VRT has no positional
-# attributes comment, add one at the beginning.
+# attributes comment, add one at the beginning. (grep -a keeps lines
+# with invalid UTF-8 or NUL bytes, which GNU grep would otherwise
+# omit as binary data.)
 vrt_replace_posattr_names () {
     vrt_make_posattr_comment "$1"
     shift
     comprcat "$@" |
-	grep -vE '^<!--\s*(#vrt\spositional-attributes|Positional attributes):'
+        grep -avE '^<!--\s*(#vrt\spositional-attributes|Positional attributes):'
 }
 
 

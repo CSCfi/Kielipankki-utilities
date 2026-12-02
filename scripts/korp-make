@@ -867,9 +867,11 @@ combine_input () {
     local comprcat_status
     # Skip empty lines in the input VRT, in order to avoid a differing
     # number of tokens from the already encoded attributes (assuming
-    # that cwb-encode was told to skip empty lines).
+    # that cwb-encode was told to skip empty lines). Use grep -a, as
+    # GNU grep would otherwise treat the input as binary and omit
+    # lines with invalid UTF-8 and all output after a NUL byte.
     comprcat "${input_files[@]}" |
-    grep -v '^$' > $vrt_file
+    grep -a -v '^$' > $vrt_file
     # If reading the input failed, remove the partial VRT file, as
     # test_skip_combine_input would otherwise reuse it on a rerun, and
     # return the error. The exit code of grep is not checked, as it is
