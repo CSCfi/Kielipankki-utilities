@@ -1733,11 +1733,15 @@ cwb_encode () {
     if [ "x$augment_data" = x ]; then
 	reg_opt="-R $cwb_regdir/$corpus"
         # Create the registry directory only if it does not exist, as
-        # mkdir_perms would also change the group and permissions of
-        # the existing registry files
+        # ensure_perms would also change the group and permissions of
+        # the existing registry files. Do not create missing parent
+        # directories (mkdir -p), as a missing parent is probably a
+        # mistake, such as a mistyped CORPUS_REGISTRY.
         if [ ! -d "$cwb_regdir" ]; then
             echo_verb "  Creating registry directory $cwb_regdir"
-            mkdir_perms "$cwb_regdir" || return
+            mkdir "$cwb_regdir" ||
+                error "Cannot create registry directory $cwb_regdir"
+            ensure_perms "$cwb_regdir" || return
         fi
     fi
     # $input_attrs contains "word" (unless --no-word-attribute), so

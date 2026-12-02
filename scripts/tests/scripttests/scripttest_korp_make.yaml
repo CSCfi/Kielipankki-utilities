@@ -621,6 +621,28 @@
     skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0
     or os.geteuid() == 0
 
+- name: 'korp-make: Do not create a missing parent of the registry'
+  input:
+    # The registry directory is created only if its parent exists.
+    # CORPUS_ROOT and CORPUS_REGISTRY are inherited, so the registry
+    # is not under the corpus root.
+    cmdline: |
+      CORPUS_ROOT=$PWD/corpora CORPUS_REGISTRY=$PWD/missing/registry \
+          korp-make --no-package --no-logging --quiet --no-wordpicture \
+          testcorp in.vrt
+      status=$?
+      test -e missing && echo "missing created"
+      exit $status
+    file:in.vrt: *vrt-basic
+  output:
+    returncode: 1
+    stdout: ''
+    stderr:
+      regex: |-
+        \nkorp-make: Cannot create registry directory .*/missing/registry\n$
+    file:corpora/vrt/testcorp/testcorp.stages:
+      not-contains: 'cwb_encode:'
+
 - name: 'korp-make: Terminate if creating the package fails'
   input:
     # korp-make-corpus-package.sh cannot create the package directory
