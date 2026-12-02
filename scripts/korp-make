@@ -627,6 +627,10 @@ fi
 stages_file=$vrtdir/$corpus.stages
 opts_file=$vrtdir/$corpus.opts
 seed_file=$vrtdir/$corpus.seed
+# The names in the first positional-attributes comment in the input
+# (empty if none), before renaming in check_input_attrs; separate for
+# $corpus.vrt and $corpus-augm.vrt
+input_posattrs_file=${vrt_file%.vrt}.input-posattrs
 # Should the information from a previous run be checked
 check_prev_run=
 
@@ -642,7 +646,8 @@ existing_token_count=0
 remove_existing_data () {
     # Remove VRT files and korp-make state
     echo_verb "Removing korp-make state files because of --force"
-    rm -f $vrtdir/$corpus{,-augm}.vrt{,.gz} $stages_file $opts_file $seed_file
+    rm -f $vrtdir/$corpus{,-augm}.{vrt{,.gz},input-posattrs} \
+        $stages_file $opts_file $seed_file
     if [ "x$augment_data" = x ]; then
         # If not augmenting, also remove generated corpus data
         echo_verb "Removing existing corpus data because of --force"
@@ -1034,6 +1039,13 @@ combine_input () {
 	    error "The number of tokens in the input ($input_token_count) differs from that in the existing corpus data ($existing_token_count)"
 	fi
     fi
+    if [ "x$override_vrt_attrs" != x ]; then
+        # The attributes given with --input-attributes are those used
+        posattrs=$initial_input_attrs
+    fi
+    # Record the original attribute names for detecting UD attributes
+    # in check_input_attrs on later runs reusing $vrt_file
+    safe_echo "$posattrs" > "$input_posattrs_file"
 }
 
 test_skip_combine_input () {
@@ -1080,22 +1092,24 @@ check_input_attrs () {
     ud_check_attrs=$initial_input_attrs
     # When reusing the VRT file of a previous run, its positional
     # attributes comment may already have the UD attributes renamed, so
-    # test for UD attributes in the comment of the first input file
-    # (the one that also applies to the combined VRT file), or in
-    # --input-attributes if it has none.
-    if [ "x$check_prev_run" != x ] && [ "x$override_vrt_attrs" = x ] &&
-           [ "${#input_files[@]}" -gt 0 ]
-    then
-        ud_check_attrs=$(vrt_get_posattr_names "${input_files[0]}")
+    # test for UD attributes in the original names recorded by
+    # combine_input, or if not recorded (VRT file made by an older
+    # version of korp-make), in the comment of the first input file
+    # (the one that also applies to the combined VRT file); or in
+    # --input-attributes if there is no comment.
+    if [ "x$check_prev_run" != x ] && [ "x$override_vrt_attrs" = x ]; then
+        if [ -e "$input_posattrs_file" ]; then
+            ud_check_attrs=$(< "$input_posattrs_file")
+        elif [ "${#input_files[@]}" -gt 0 ]; then
+            ud_check_attrs=$(vrt_get_posattr_names "${input_files[0]}")
+        fi
         ud_check_attrs=${ud_check_attrs:-$opt_input_attrs}
     fi
     # FIXME: Testing for UD attributes (and setting lemgram_posmap,
     # wordpict_relmap and compound_boundary_marker accordingly) does
-    # not work if the attributes have already been renamed and the
-    # original input is not available: when reusing the VRT file of a
-    # previous run without specifying input files, or with
-    # --generate-input-from-data, for example, if later adding lemgram
-    # or word picture data
+    # not work with --generate-input-from-data, as the attributes in
+    # the CWB data have already been renamed and the original names
+    # are not available
     if has_only_ud_attrs $ud_check_attrs; then
         initial_input_attrs=$(rename_ud_attrs $initial_input_attrs)
         verbose safe_echo "Removing suffix _ud[12]? from positional attribute names, as no corresponding attributes without the suffix; modified input attributes: $initial_input_attrs"
