@@ -159,8 +159,12 @@ _init_compress_info () {
 # If --tar-args is specified pass tar_args to tar. If --files is
 # specified, extract only files matching filespec (possibly with
 # wildcards) from a tar or zip archive.
+#
+# Return the exit code of the first file whose output failed (for
+# example, a corrupt compressed file), but output the remaining files.
+# Stop if the reader has exited (SIGPIPE, exit code 141).
 comprcat () {
-    local tar_args unzip_args fname ext
+    local tar_args unzip_args fname ext status retval
     if [ "x$1" = "x--tar-args" ]; then
 	tar_args=$2
 	shift 2
@@ -173,6 +177,7 @@ comprcat () {
     if [ "x$1" = x ]; then
 	cat
     else
+        retval=0
 	for fname in "$@"; do
 	    if [ ! -r "$fname" ]; then
 		error "Unable to read input file: $fname"
@@ -195,7 +200,15 @@ comprcat () {
                     fi
 		    ;;
 	    esac
+            status=$?
+            if [ $retval = 0 ]; then
+                retval=$status
+            fi
+            if [ $status = 141 ]; then
+                break
+            fi
 	done
+        return $retval
     fi
 }
 

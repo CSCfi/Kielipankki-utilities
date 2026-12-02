@@ -1,0 +1,87 @@
+
+# scripttestlib tests for shlib/file.sh, using shlib-call
+
+
+- defaults:
+    input:
+      shell: true
+      file:a.txt: |
+        a1
+        a2
+      file:b.txt: |
+        b1
+
+
+# comprcat
+
+- name: 'shlib/file.sh: comprcat: Plain and gzipped files'
+  input:
+    cmdline: gzip b.txt && shlib-call comprcat a.txt b.txt.gz a.txt
+  output:
+    stdout: |
+      a1
+      a2
+      b1
+      a1
+      a2
+    stderr: ''
+    returncode: 0
+
+- name: 'shlib/file.sh: comprcat: Standard input'
+  input:
+    cmdline: shlib-call comprcat < a.txt
+  output:
+    stdout: |
+      a1
+      a2
+    returncode: 0
+
+- name: 'shlib/file.sh: comprcat: Corrupt compressed file before others'
+  input:
+    # The exit code of the failure is returned although the last file
+    # succeeds, and the remaining files are output
+    cmdline: printf 'not gzip\n' > bad.gz && shlib-call comprcat bad.gz a.txt
+  output:
+    stdout: |
+      a1
+      a2
+    stderr:
+      regex: 'gzip: bad\.gz: not in gzip format\n$'
+    returncode: 1
+
+- name: 'shlib/file.sh: comprcat: Corrupt compressed file as the last'
+  input:
+    cmdline: printf 'not gzip\n' > bad.gz && shlib-call comprcat a.txt bad.gz
+  output:
+    stdout: |
+      a1
+      a2
+    stderr:
+      regex: 'gzip: bad\.gz: not in gzip format\n$'
+    returncode: 1
+
+- name: 'shlib/file.sh: comprcat: Unreadable file'
+  input:
+    cmdline: shlib-call comprcat a.txt missing.txt
+  output:
+    stdout: |
+      a1
+      a2
+    stderr: "shlib-call: Unable to read input file: missing.txt\n"
+    returncode: 1
+
+- name: 'shlib/file.sh: comprcat: Reader exits early'
+  input:
+    # The reader (head) exits before the input has been read, so cat
+    # gets SIGPIPE (exit code 141) and comprcat stops: it does not try
+    # to read the nonexistent second file, which would be an error
+    cmdline: |
+      seq 100000 > big.txt &&
+      shlib-call --eval \
+          'comprcat big.txt nonexistent | head -1; echo "${PIPESTATUS[0]}"'
+  output:
+    stdout: |
+      1
+      141
+    stderr: ''
+    returncode: 0
