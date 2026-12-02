@@ -31,9 +31,9 @@ No Makefile or CI; run pytest manually:
 
 - `cd vrt-tools && pytest tests/`; `cd scripts && pytest tests/` (`korp-make`
   tests; skipped without CWB). Run each collection in its own pytest session:
-  their `tests` packages clash.
-- `pytest -k test_scripts` (all scripttestlib tests); `pytest -k <script-name>`
-  (one script)
+  their `tests` packages clash (see `scripttestlib/README.md`).
+- In a collection: `pytest -k test_scripts` (its scripttestlib tests);
+  `pytest -k <script-name>` (one script)
 - `pytest tests/libvrt/test_x.py::Class::test`
 
 For new script tests prefer scripttestlib (`scripttest_*.yaml` or `.py`; cases
