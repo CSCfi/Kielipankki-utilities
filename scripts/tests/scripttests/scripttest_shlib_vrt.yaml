@@ -1,0 +1,183 @@
+
+# scripttestlib tests for shlib/vrt.sh, using shlib-call
+
+
+- defs:
+    - &vrt-no-comment |
+      <text>
+      <sentence>
+      kissa	kissa	N
+      nukkui	nukkua	V
+      </sentence>
+      </text>
+    - &vrt-comment |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text>
+      <sentence>
+      kissa	kissa	N
+      nukkui	nukkua	V
+      </sentence>
+      </text>
+
+
+- defaults:
+    input:
+      shell: true
+
+
+# vrt_get_posattr_names
+
+- name: 'shlib/vrt.sh: vrt_get_posattr_names: No comment'
+  input:
+    cmdline: shlib-call vrt_get_posattr_names in.vrt
+    file:in.vrt: *vrt-no-comment
+  output:
+    stdout: ''
+    returncode: 0
+
+- name: 'shlib/vrt.sh: vrt_get_posattr_names: One comment'
+  input:
+    cmdline: shlib-call vrt_get_posattr_names in.vrt
+    file:in.vrt: *vrt-comment
+  output:
+    stdout: "word lemma pos\n"
+    returncode: 0
+
+- name: 'shlib/vrt.sh: vrt_get_posattr_names: Only the first comment'
+  input:
+    cmdline: shlib-call vrt_get_posattr_names in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text>
+      kissa	kissa	N
+      </text>
+  output:
+    stdout: "word lemma pos\n"
+    returncode: 0
+
+- name: 'shlib/vrt.sh: vrt_get_posattr_names: Comment after a token'
+  input:
+    cmdline: shlib-call vrt_get_posattr_names in.vrt
+    file:in.vrt: |
+      <text>
+      kissa	kissa	N
+      <!-- #vrt positional-attributes: word lemma pos -->
+      </text>
+  output:
+    stdout: ''
+    returncode: 0
+
+- name: 'shlib/vrt.sh: vrt_get_posattr_names: Old comment format'
+  input:
+    cmdline: shlib-call vrt_get_posattr_names in.vrt
+    file:in.vrt: |
+      <!-- Positional attributes: word lemma pos -->
+      <text>
+      kissa	kissa	N
+      </text>
+  output:
+    stdout: "word lemma pos\n"
+    returncode: 0
+
+- name: 'shlib/vrt.sh: vrt_get_posattr_names: Compressed file'
+  input:
+    cmdline: gzip in.vrt && shlib-call vrt_get_posattr_names in.vrt.gz
+    file:in.vrt: *vrt-comment
+  output:
+    stdout: "word lemma pos\n"
+    returncode: 0
+
+- name: 'shlib/vrt.sh: vrt_get_posattr_names: Standard input'
+  input:
+    cmdline: shlib-call vrt_get_posattr_names < in.vrt
+    file:in.vrt: *vrt-comment
+  output:
+    stdout: "word lemma pos\n"
+    returncode: 0
+
+
+# vrt_get_posattr_count
+
+- name: 'shlib/vrt.sh: vrt_get_posattr_count'
+  input:
+    # Only the first token line is counted
+    cmdline: shlib-call vrt_get_posattr_count in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma -->
+      <text>
+      kissa	kissa	N
+      nukkui
+      </text>
+  output:
+    stdout: "3\n"
+    returncode: 0
+
+
+# vrt_replace_posattr_names
+
+- name: 'shlib/vrt.sh: vrt_replace_posattr_names: Replace comment'
+  input:
+    cmdline: shlib-call vrt_replace_posattr_names "word lemma lex/" in.vrt
+    file:in.vrt: *vrt-comment
+  output:
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma lex/ -->
+      <text>
+      <sentence>
+      kissa	kissa	N
+      nukkui	nukkua	V
+      </sentence>
+      </text>
+    returncode: 0
+
+- name: 'shlib/vrt.sh: vrt_replace_posattr_names: Add comment'
+  input:
+    cmdline: shlib-call vrt_replace_posattr_names "word lemma pos" < in.vrt
+    file:in.vrt: *vrt-no-comment
+  output:
+    stdout: *vrt-comment
+    returncode: 0
+
+- name: 'shlib/vrt.sh: vrt_replace_posattr_names: Remove all comments'
+  input:
+    cmdline: shlib-call vrt_replace_posattr_names "word lemma pos" in.vrt
+    file:in.vrt: |
+      <!-- Positional attributes: word x y -->
+      <text>
+      <sentence>
+      kissa	kissa	N
+      <!-- #vrt positional-attributes: word z -->
+      nukkui	nukkua	V
+      </sentence>
+      </text>
+  output:
+    stdout: *vrt-comment
+    returncode: 0
+
+
+# vrt_get_token_count, vrt_get_struct_count
+
+- name: 'shlib/vrt.sh: vrt_get_token_count'
+  input:
+    cmdline: shlib-call vrt_get_token_count in.vrt in.vrt
+    file:in.vrt: *vrt-comment
+  output:
+    stdout: "4\n"
+    returncode: 0
+
+- name: 'shlib/vrt.sh: vrt_get_struct_count'
+  input:
+    cmdline: shlib-call vrt_get_struct_count sentence in.vrt
+    file:in.vrt: |
+      <text>
+      <sentence id="1">
+      kissa	kissa	N
+      </sentence>
+      <sentence id="2">
+      nukkui	nukkua	V
+      </sentence>
+      </text>
+  output:
+    stdout: "2\n"
+    returncode: 0

@@ -40,16 +40,17 @@ vrt_get_struct_count () {
 
 # vrt_get_posattr_names [vrt_file]
 #
-# Print the positional attribute names in the positional attributes
-# comment of vrt_file on a single line, separated by spaces. vrt_file
-# may be compressed. If vrt_file is not specified, read from stdin. If
-# the input does not contain a positional attributes comment, print
-# nothing.
+# Print the positional attribute names in the first positional
+# attributes comment of vrt_file on a single line, separated by
+# spaces. vrt_file may be compressed. If vrt_file is not specified,
+# read from stdin. If the input does not contain a positional
+# attributes comment before the first token line, print nothing.
 vrt_get_posattr_names () {
     comprcat "$@" |
 	perl -ne '
 	    if (/^<!--\s*(#vrt\spositional-attributes|Positional attributes):\s*(.*?)\s*-->/) {
 	        print "$2\n";
+                exit;
 	    } elsif (/^[^<]/) {
 	        exit;
             }'
@@ -81,9 +82,10 @@ vrt_make_posattr_comment () {
 # with a comment listing posattr_names as the attribute names. The
 # validity of posattr_names is not checked in any way. If vrt_file is
 # not specified, read from stdin. If the input VRT has no positional
-# attributes comment, add one at the beginning. (grep -a keeps lines
-# with invalid UTF-8 or NUL bytes, which GNU grep would otherwise
-# omit as binary data.)
+# attributes comment, add one at the beginning. All positional
+# attributes comments in the input are removed, even if they differ
+# from each other. (grep -a keeps lines with invalid UTF-8 or NUL
+# bytes, which GNU grep would otherwise omit as binary data.)
 vrt_replace_posattr_names () {
     vrt_make_posattr_comment "$1"
     shift

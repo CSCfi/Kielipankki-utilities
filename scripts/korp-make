@@ -55,7 +55,14 @@ The input files may be either (possibly compressed) VRT files containing
 dependency parse information and name tags, or ZIP or (possibly compressed)
 tar archives containing such VRT files. If no input files are specified, read
 from the standard input or use a VRT file stored on a previous run for the
-same corpus.
+same corpus. The input files are checked for consistency: the first positional
+attributes comment in the input must precede the first token line and end with
+\"-->\" on the same line; any other positional attributes comments must be
+identical to it; and all token lines must have the same number of fields, equal
+to the number of attributes in the comment, if any. If a check fails, terminate
+with an error. With --override-vrt-attributes, the comments need not be
+identical or precede the first token line, and the number of attributes in them
+need not match the number of fields.
 
 If rerun on a corpus and processed data for the corpus exists, try to infer
 which processing stages need to be rerun. However, run all processing stages
@@ -137,7 +144,10 @@ input-attrs|input-attributes|input-fields=ATTRS \
     the output VRT
 override-vrt-attrs|override-vrt-attributes
     use the positional attributes specified with --input-attributes
-    even if the input VRT contains a positional attributes comment
+    even if the input VRT contains a positional attributes comment;
+    the positional attributes comments in the input files then need
+    not be identical or precede the first token line, and the number
+    of attributes in them need not match the number of fields
 omit-attributes|skip-attributes=ATTRS omit_attrs
     omit the positional input attributes listed in ATTRS (seprated by
     spaces)
@@ -862,25 +872,158 @@ stages=(
 )
 
 
+# filter_input_vrt
+#
+# Check an input VRT file read from stdin and output it with empty
+# lines removed and a missing final newline added. Of the
+# positional-attributes comments, output only the first one.
+#
+# Check that:
+# - each positional-attributes comment ends with "-->" on the same line
+# - all token lines have the same number of fields
+# - the first comment precedes the first token line
+# - the other comments are identical to the first one
+# - the number of fields equals the number of names in the first
+#   comment
+#
+# With --override-vrt-attributes, the names in the comments are not
+# used, so only the first two checks are made. The first comment is
+# then output only if it precedes the first token line, and the other
+# comments are dropped without comparing them.
+#
+# The file name and the state from the previous input files are
+# passed in environment variables:
+# - fname: the file name (for messages)
+# - posattrs: the names in the first comment, separated by single
+#   spaces (empty if none)
+# - fieldcount: the number of fields on the first token line (0 if
+#   none)
+# - override: non-empty with --override-vrt-attributes
+#
+# On an error, write the message to file $errfile and exit with 1.
+# Otherwise, write to file $statefile the updated posattrs and
+# fieldcount and the number of token lines in the file, one value per
+# line.
+#
+# Perl -C0 processes the input as bytes, keeping lines with invalid
+# UTF-8 and NUL bytes intact. Fields are counted by counting tabs,
+# which is faster than splitting the line.
+filter_input_vrt () {
+    perl -C0 -lne '
+        BEGIN {
+            ($fname, $posattrs, $fieldcount, $override) =
+                @ENV{qw(fname posattrs fieldcount override)};
+            $comment_re = qr/^<!--[ \t]*(?:\#vrt[ \t]positional-attributes
+                             |Positional[ ]attributes):[ \t]*(.*)/x;
+            $tokencount = 0;
+            # The number of fields expected on token lines based on the
+            # comment (0 if none or with --override-vrt-attributes)
+            sub expected_fieldcount {
+                return ($override || $posattrs eq "")
+                    ? 0 : scalar(split(/ /, $posattrs));
+            }
+            $expected = expected_fieldcount();
+            sub err {
+                open(my $errf, ">", $ENV{errfile})
+                    or die "Cannot write $ENV{errfile}: $!\n";
+                print $errf "Input file $fname, line $.: $_[0]";
+                close($errf);
+                $failed = 1;
+                exit 1;
+            }
+        }
+        next if ($_ eq "");
+        if (/^</) {
+            if (/$comment_re/) {
+                $names = $1;
+                if ($names !~ s/[ \t]*-->.*//) {
+                    err("positional-attributes comment without the closing"
+                        . " \"-->\"");
+                }
+                $names =~ s/[ \t]+/ /g;
+                # With --override-vrt-attributes, comments after the
+                # first one or after the first token line are dropped
+                # without comparing them
+                if ($posattrs eq "") {
+                    if ($fieldcount) {
+                        $override
+                            or err("positional-attributes comment after"
+                                   . " the first token line");
+                    } else {
+                        $posattrs = $names;
+                        $expected = expected_fieldcount();
+                        print;
+                    }
+                } elsif ($names ne $posattrs && ! $override) {
+                    err("positional attributes \"$names\" differ from"
+                        . " those in the first comment: \"$posattrs\"");
+                }
+                # Comments after the first one are dropped
+                next;
+            }
+        } else {
+            $nf = tr/\t// + 1;
+            if ($nf != $fieldcount) {
+                if ($expected && $nf != $expected) {
+                    err("$nf field" . ($nf == 1 ? "" : "s")
+                        . " on a token line, but $expected positional"
+                        . " attributes in the comment");
+                } elsif (! $fieldcount) {
+                    $fieldcount = $nf;
+                } else {
+                    err("$nf field" . ($nf == 1 ? "" : "s")
+                        . " on a token line, but $fieldcount on the"
+                        . " first one");
+                }
+            }
+            $tokencount++;
+        }
+        print;
+        END {
+            if (! $failed) {
+                open(my $statef, ">", $ENV{statefile})
+                    or die "Cannot write $ENV{statefile}: $!\n";
+                print $statef "$posattrs\n$fieldcount\n$tokencount";
+                close($statef);
+            }
+        }'
+}
+
 combine_input () {
-    local comprcat_status
-    # Skip empty lines in the input VRT, in order to avoid a differing
-    # number of tokens from the already encoded attributes (assuming
-    # that cwb-encode was told to skip empty lines). Use grep -a, as
-    # GNU grep would otherwise treat the input as binary and omit
-    # lines with invalid UTF-8 and all output after a NUL byte.
-    comprcat "${input_files[@]}" |
-    grep -a -v '^$' > $vrt_file
-    # If reading the input failed, remove the partial VRT file, as
-    # test_skip_combine_input would otherwise reuse it on a rerun, and
-    # return the error. The exit code of grep is not checked, as it is
-    # 1 if the input has only empty lines, which is reported below.
-    comprcat_status=${PIPESTATUS[0]}
-    if [ $comprcat_status != 0 ]; then
-        rm -f "$vrt_file"
-        return $comprcat_status
-    fi
-    input_token_count=$(vrt_get_token_count "$vrt_file")
+    local fname status file_token_count
+    local posattrs= fieldcount=0
+    local statefile=$tmp_prefix.input_state
+    local errfile=$tmp_prefix.input_error
+    # Process each input file separately (or stdin if none), so that
+    # error messages can name the file and the line, and that a
+    # failure in reading or decompressing any file is noticed. Skip
+    # empty lines, in order to avoid a differing number of tokens from
+    # the already encoded attributes (assuming that cwb-encode was told
+    # to skip empty lines). comprcat "" reads stdin.
+    input_token_count=0
+    rm -f "$errfile"
+    for fname in "${input_files[@]:-}"; do
+        comprcat "$fname" |
+        fname=${fname:-standard input} posattrs=$posattrs \
+            fieldcount=$fieldcount override=$override_vrt_attrs \
+            statefile=$statefile errfile=$errfile \
+            filter_input_vrt
+        status=( "${PIPESTATUS[@]}" )
+        # On an error, remove the partial VRT file, as
+        # test_skip_combine_input would otherwise reuse it on a rerun.
+        # Check the error in the input first, as comprcat then gets
+        # SIGPIPE.
+        if [ -s "$errfile" ]; then
+            rm -f "$vrt_file"
+            error "$(< "$errfile")"
+        elif [ ${status[0]} != 0 ] || [ ${status[1]} != 0 ]; then
+            rm -f "$vrt_file"
+            return $(( status[0] ? status[0] : status[1] ))
+        fi
+        { read -r posattrs; read -r fieldcount; read -r file_token_count; } \
+            < "$statefile"
+        input_token_count=$((input_token_count + file_token_count))
+    done > "$vrt_file"
     if [ "$input_token_count" = 0 ]; then
 	error "No tokens in the input"
     fi

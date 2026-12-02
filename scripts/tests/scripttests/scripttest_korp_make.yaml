@@ -512,8 +512,255 @@
     # The partial VRT file is removed, so that a rerun does not use it
     file:corpora/vrt/testcorp/testcorp.vrt: null
 
+- name: 'korp-make: Terminate if a compressed input file is corrupt'
+  input:
+    # The corrupt file is not the last one, so its failure would be
+    # masked if the files were read with a single comprcat
+    cmdline: |
+      printf 'not gzip\n' > bad.vrt.gz &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp bad.vrt.gz in.vrt
+    file:in.vrt: *vrt-basic
+  output:
+    returncode: 1
+    stderr:
+      regex: |-
+        gzip: bad\.vrt\.gz: not in gzip format\nkorp-make: Terminating due to errors in subprocess combine_input \(exit code 1\)\n$
+    file:corpora/vrt/testcorp/testcorp.stages: null
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+
+# Checking the input VRT
+
+- defs:
+    - &vrt-small-a |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+    - &vrt-small-b |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <sentence>
+      koira	koira	N
+      </sentence>
+      </text>
+    # Output VRT of vrt-small-a followed by vrt-small-b with
+    # --no-lemgrams
+    - &vrt-small-ab-out |
+      <!-- #vrt positional-attributes: word lemma lemmacomp pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959" id="t-4c63e3b3-5d49200e">
+      <sentence id="s-4c63e3b3-5d49200e-3c8a6249">
+      kissa	kissa	kissa	N
+      </sentence>
+      </text>
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959" id="t-4c63e3b3-8442d826">
+      <sentence id="s-4c63e3b3-8442d826-d4fb96fd">
+      koira	koira	koira	N
+      </sentence>
+      </text>
+
+- name: 'korp-make: Input files with the same positional-attributes comment'
+  input:
+    # The comment of the second file is dropped
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp a.vrt b.vrt
+    file:a.vrt: *vrt-small-a
+    file:b.vrt: *vrt-small-b
+  output:
+    file:corpora/vrt/testcorp/testcorp.vrt: *vrt-small-ab-out
+
+- name: 'korp-make: Repeated identical positional-attributes comment'
+  input:
+    # The repeated comment is dropped (also if differing in
+    # whitespace); the input is read from stdin
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp < in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <!-- #vrt positional-attributes:  word  lemma pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <sentence>
+      koira	koira	N
+      </sentence>
+      </text>
+  output:
+    file:corpora/vrt/testcorp/testcorp.vrt: *vrt-small-ab-out
+
+- name: 'korp-make: Terminate on a differing positional-attributes comment'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp a.vrt b.vrt
+    file:a.vrt: *vrt-small-a
+    file:b.vrt: |
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+
+      <!-- #vrt positional-attributes: word lemma -->
+      <sentence>
+      koira	koira
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    # The line number includes empty lines
+    stderr: |
+      korp-make: Input file b.vrt, line 3: positional attributes "word lemma" differ from those in the first comment: "word lemma pos"
+    file:corpora/vrt/testcorp/testcorp.stages: null
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Terminate on a positional-attributes comment after a token'
+  input:
+    # A comment must precede the first token line of the first file,
+    # where korp-make looks for it
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --input-attributes "lemma pos" \
+          testcorp a.vrt b.vrt
+    file:a.vrt: |
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+    file:b.vrt: *vrt-small-b
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file b.vrt, line 1: positional-attributes comment after the first token line
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Terminate on a token line with a differing field count'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp a.vrt b.vrt
+    file:a.vrt: *vrt-small-a
+    file:b.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <sentence>
+      koira	koira	N
+      nukkui	nukkua
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file b.vrt, line 5: 2 fields on a token line, but 3 positional attributes in the comment
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
 
 # Legacy name attributes from NER tags in nertag
+
+- name: 'korp-make: Terminate on a token line differing from the first one'
+  input:
+    # Without a positional-attributes comment, the number of fields is
+    # compared with that on the first token line
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --input-attributes "lemma pos" \
+          testcorp a.vrt b.vrt
+    file:a.vrt: |
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+    file:b.vrt: |
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <sentence>
+      nukkui	nukkua
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file b.vrt, line 3: 2 fields on a token line, but 3 on the first one
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Terminate on token lines differing from the comment'
+  input:
+    # The first token line is checked against the comment
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa
+      nukkui	nukkua
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file in.vrt, line 4: 2 fields on a token line, but 3 positional attributes in the comment
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Terminate on an unclosed positional-attributes comment'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file in.vrt, line 1: positional-attributes comment without the closing "-->"
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Error in standard input'
+  input:
+    # The error message names standard input as the input file
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp < in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <sentence>
+      kissa	kissa
+      </sentence>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file standard input, line 3: 2 fields on a token line, but 3 positional attributes in the comment
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Missing final newline and empty lines in the input'
+  input:
+    # The empty line is removed and the missing final newline of a.vrt
+    # added, so that its last line is not joined with the first line
+    # of b.vrt
+    cmdline: |
+      printf '%s\n\n%s\n%s\n%s\n%s' \
+          '<!-- #vrt positional-attributes: word lemma pos -->' \
+          '<text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">' \
+          '<sentence>' 'kissa	kissa	N' '</sentence>' > a.vrt &&
+      printf '\n</text>' >> a.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp a.vrt b.vrt
+    file:b.vrt: *vrt-small-b
+  output:
+    returncode: 0
+    file:corpora/vrt/testcorp/testcorp.vrt: *vrt-small-ab-out
 
 - name: 'korp-make: Filtering and reordering positional attributes'
   input:
@@ -537,6 +784,30 @@
       regex: '^<!-- #vrt positional-attributes: word lemma lemmacomp pos -->\n(.*\n)*kissa\tkissa\tkissa\tN\n'
     file:corpora/vrt/testcorp/testcorp.stages:
       regex: '\nadjust_posattrs_comment: positional attributes not changed\n'
+
+- name: 'korp-make: Comments ignored with --override-vrt-attributes'
+  input:
+    # The differing comment of b.vrt and the comment of c.vrt after
+    # the first token line are dropped without errors
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --override-vrt-attributes \
+          --input-attributes "lemma pos" testcorp a.vrt b.vrt &&
+      grep -c '^<!--' corpora/vrt/testcorp/testcorp.vrt
+    file:a.vrt: *vrt-small-a
+    file:b.vrt: |
+      <!-- #vrt positional-attributes: word lemma msd -->
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <sentence>
+      koira	koira	N
+      <!-- #vrt positional-attributes: word base pos -->
+      nukkui	nukkua	V
+      </sentence>
+      </text>
+  output:
+    returncode: 0
+    stdout: "1\n"
+    stderr: ''
 
 - name: 'korp-make: Name attributes from nertag (legacy)'
   input:
