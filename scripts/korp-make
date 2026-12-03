@@ -841,7 +841,8 @@ run_stage () {
 	# of the test_skip_ functions.
 	if [ -s $tmp_prefix.errmsg ]; then
 	    cat $tmp_prefix.errmsg
-	    exit $exitstat
+            # Exit with 1 if the test function returned 0
+            exit $(( exitstat ? exitstat : 1 ))
 	fi
 	if [ -s $tmp_prefix.msg ]; then
             msg=$(< $tmp_prefix.msg)

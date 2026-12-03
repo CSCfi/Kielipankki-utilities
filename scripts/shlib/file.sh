@@ -308,6 +308,20 @@ _comprcat_tar_member_prog='
     write_out("\n") if ($last ne "\n");'
 _comprcat_tar_member_cmd='exec perl -e "$_comprcat_tar_member_prog"'
 
+# file_is_uncompressed file
+#
+# Return true if comprcat would output file as is, judging from its
+# name: if it is not a tar or zip archive or compressed with a program
+# in $compress_progs.
+file_is_uncompressed () {
+    case "$1" in
+	*.tar | *.tar.?z* | *.tar.z?* | *.t?z* | *.tz?* | *.zip )
+            return 1
+            ;;
+    esac
+    ! word_in "${1##*.}" "$compress_exts"
+}
+
 # _comprcat_add_newline cmd [arg ...]
 #
 # Run cmd with args, adding a missing final newline to its output, and

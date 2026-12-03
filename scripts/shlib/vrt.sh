@@ -41,19 +41,32 @@ vrt_get_struct_count () {
 # vrt_get_posattr_names [vrt_file]
 #
 # Print the positional attribute names in the first positional
-# attributes comment of vrt_file on a single line, separated by
-# spaces. vrt_file may be compressed. If vrt_file is not specified,
+# attributes comment of vrt_file on a single line, separated by single
+# spaces (also if separated by other or more whitespace in the
+# comment). vrt_file may be compressed. If vrt_file is not specified,
 # read from stdin. If the input does not contain a positional
 # attributes comment before the first token line, print nothing.
 vrt_get_posattr_names () {
-    comprcat "$@" |
-	perl -ne '
-	    if (/^<!--\s*(#vrt\spositional-attributes|Positional attributes):\s*(.*?)\s*-->/) {
-	        print "$2\n";
-                exit;
-	    } elsif (/^[^<]/) {
-	        exit;
-            }'
+    local prog='
+        if (/^<!--\s*(?:\#vrt\spositional-attributes|Positional\ attributes):
+              \s*(.*?)\s*-->/x) {
+            ($names = $1) =~ s/\s+/ /g;
+            print "$names\n";
+            exit;
+        } elsif (/^[^<]/) {
+            exit;
+        }'
+    # Let Perl read a readable uncompressed file directly instead of
+    # via comprcat and a pipe: as Perl exits at the first comment or
+    # token line, the writer to the pipe would get SIGPIPE, or if
+    # SIGPIPE is ignored, output "Broken pipe" errors (on a file larger
+    # than the pipe buffer).
+    if [ $# = 1 ] && [ -r "$1" ] && file_is_uncompressed "$1"; then
+        perl -ne "$prog" "$1"
+    else
+        comprcat "$@" |
+            perl -ne "$prog"
+    fi
 }
 
 # vrt_get_posattr_count [vrt_file]

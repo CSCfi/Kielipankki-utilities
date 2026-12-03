@@ -80,6 +80,33 @@
     stdout: "word lemma pos\n"
     returncode: 0
 
+- name: 'shlib/vrt.sh: vrt_get_posattr_names: Whitespace normalized'
+  input:
+    # Names separated by several spaces or tabs are output separated by
+    # single spaces
+    cmdline: shlib-call vrt_get_posattr_names in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes:  word  lemma	pos -->
+      kissa	kissa	N
+  output:
+    stdout: "word lemma pos\n"
+    returncode: 0
+
+- name: 'shlib/vrt.sh: vrt_get_posattr_names: SIGPIPE ignored'
+  input:
+    # An uncompressed file larger than the pipe buffer is read directly
+    # by Perl, so no "Broken pipe" error even if SIGPIPE is ignored
+    # (shlib-call does not reset it)
+    cmdline: |
+      { echo '<!-- #vrt positional-attributes: word lemma -->';
+        seq 20000 | sed -e 's/.*/&\t&/'; } > in.vrt &&
+      perl -e '$SIG{PIPE} = "IGNORE"; exec @ARGV' \
+          shlib-call vrt_get_posattr_names in.vrt
+  output:
+    stdout: "word lemma\n"
+    stderr: ''
+    returncode: 0
+
 - name: 'shlib/vrt.sh: vrt_get_posattr_names: Compressed file'
   input:
     cmdline: gzip in.vrt && shlib-call vrt_get_posattr_names in.vrt.gz
