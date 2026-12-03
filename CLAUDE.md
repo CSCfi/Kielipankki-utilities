@@ -39,6 +39,8 @@ No Makefile or CI; run pytest manually:
 For new script tests prefer scripttestlib (`scripttest_*.yaml` or `.py`; cases
 have `input.cmdline`, `input.stdin`, `output.stdout/stderr/returncode`).
 `scripttestlib/make-scripttest -- cmd args < input` generates a scaffold.
+Test shlib functions with `scripts/tests/shlib-call FUNC ARGS` (or `--eval
+CODE`) in `scripts/tests/scripttests/scripttest_shlib_<module>.yaml`.
 `rel-tools/check/` uses `libtest.sh`.
 
 ## Code style
