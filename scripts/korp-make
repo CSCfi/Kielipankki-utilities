@@ -1907,9 +1907,7 @@ extract_wordpict_rels () {
 
 test_skip_extract_wordpict_rels () {
     local attr
-    # Suffixes in word picture relation database file names
-    local relfile_suffs=("" _dep_rel _head_rel _rel _sentences _strings)
-    local suff
+    local table
     local fname
     local missing_attrs=
     local pl=
@@ -1933,13 +1931,13 @@ test_skip_extract_wordpict_rels () {
     fi
     # Requested to remake
     if [ "x$remake_wordpicture_data" != x ]; then
-        rm -f $tsvdir/${corpus}_rels*.tsv.gz
+        rm -f $(tsv_files $wordpict_tables)
         return
     fi
     # If any file does not exist or is empty (when uncompressed),
     # remake all
-    for suff in "${relfile_suffs[@]}"; do
-        fname=$tsvdir/${corpus}_rels$suff.tsv.gz
+    for table in $wordpict_tables; do
+        fname=$tsvdir/${corpus}_$table.tsv.gz
         if [ ! -r $fname ] || [ ! -s $fname ] || {
                [ "$(wc -c < $fname)" -lt 80 ] &&
                    [ "$(zcat $fname 2> /dev/null | wc -c)" = "0" ]; };
@@ -2039,12 +2037,13 @@ test_skip_make_corpus_package () {
 }
 
 import_database () {
-    tsv_files="$(add_prefix $tsvdir/${corpus}_ lemgrams.tsv.gz timedata.tsv.gz timedata_date.tsv.gz)"
+    local files
+    files=$(tsv_files lemgrams timedata timedata_date)
     if [ "x$wordpicture" != x ]; then
-	tsv_files="$tsv_files $(echo $tsvdir/${corpus}_rels*.tsv.gz)"
+        files="$files $(tsv_files $wordpict_tables)"
     fi
     run_cmd $korp_mysql_import --prepare-tables --relations-format new \
-	$tsv_files
+	$files
 }
 
 test_skip_import_database () {
