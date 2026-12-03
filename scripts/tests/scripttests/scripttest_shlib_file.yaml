@@ -168,6 +168,29 @@
   status: 'skipif: os.system("command -v zip > /dev/null 2>&1") != 0'
 
 
+# mkdir_perms
+
+- name: 'shlib/file.sh: mkdir_perms: Missing parent directories'
+  input:
+    # The directory arguments get the permissions $fileperms, also if
+    # they exist. The created parent directories get read, write and
+    # search permissions for the group, but those for others follow
+    # the umask (077), and the existing parent is not changed.
+    cmdline: |
+      umask 077 && mkdir -p old/sub &&
+      shlib-call --eval 'fileperms=ug+rwX,o+rX
+          mkdir_perms old/new/a/b old/sub' &&
+      stat -c '%A %n' old old/new old/new/a old/new/a/b old/sub
+  output:
+    stdout: |
+      drwx------ old
+      drwxrwx--- old/new
+      drwxrwx--- old/new/a
+      drwxrwxr-x old/new/a/b
+      drwxrwxr-x old/sub
+    returncode: 0
+
+
 # find_dir_with_file
 
 - name: 'shlib/file.sh: find_dir_with_file'

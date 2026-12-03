@@ -104,13 +104,33 @@ ensure_perms () {
 # mkdir_perms dir [dir ...]
 #
 # Create the directories dir and ensure that they have the desired
-# permissions ($filegroup and $fileperms).
+# permissions ($filegroup and $fileperms). The permissions of existing
+# directories dir and their contents are also set. The missing parent
+# directories created for dir get the group $filegroup and read,
+# write and search permissions for the user and the group, but the
+# permissions for others are left as set by the umask, so that
+# a restrictive umask can keep a new directory tree private, as when
+# creating a new corpus root for a restricted corpus. Return a non-zero
+# exit code if creating a directory fails; failures to set the group
+# or permissions are ignored.
 mkdir_perms () {
-    if mkdir -p "$@"; then
-	ensure_perms "$@"
-    else
-	return $?;
-    fi
+    local dir parent
+    for dir in "$@"; do
+        # The missing parent directories, before creating them, as the
+        # positional parameters, as sh has no arrays (the for loop
+        # has already expanded its list)
+        parent=$dir
+        set --
+        while parent=$(dirname "$parent") && [ ! -e "$parent" ]; do
+            set -- "$@" "$parent"
+        done
+        mkdir -p "$dir" || return
+        ensure_perms "$dir"
+        if [ $# -gt 0 ]; then
+            chgrp $filegroup "$@" 2> /dev/null
+            chmod ug+rwX "$@" 2> /dev/null
+        fi
+    done
 }
 
 
