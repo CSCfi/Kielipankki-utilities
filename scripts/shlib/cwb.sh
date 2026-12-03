@@ -1535,6 +1535,17 @@ corpus_id_is_valid () {
 	test "$corpus" = "${corpus#[0-9-]}"
 }
 
+# fill_corpid_template template corpus
+#
+# Output template (such as a directory or file name template) with
+# each placeholder {corpid} replaced with corpus.
+fill_corpid_template () {
+    local corpus
+    # Escape the characters special in the replacement of sed s
+    corpus=$(printf '%s\n' "$2" | sed -e 's/[&/\]/\\&/g')
+    printf '%s\n' "$1" | sed -e "s/{corpid}/$corpus/g"
+}
+
 # get_corpus_token_count corpus
 #
 # Print the number of tokens in corpus.

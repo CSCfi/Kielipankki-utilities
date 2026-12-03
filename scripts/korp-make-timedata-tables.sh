@@ -104,7 +104,7 @@ generate_timedata () {
     # to have the code in one place only?
     _corpus=$1
     _corpus_u=$(echo $_corpus | sed -e 's/.*/\U&\E/')
-    tsvdir_real=$(echo "$tsvdir" | sed -e "s/{corpid}/$_corpus/g")
+    tsvdir_real=$(fill_corpid_template "$tsvdir" $_corpus)
     if ! mkdir -p $tsvdir_real 2> /dev/null; then
 	error "Cannot create TSV directory $tsvdir_real"
     fi

@@ -272,3 +272,18 @@
   output:
     stdout: "/a /a/registry /a/registry\n"
     stderr: ''
+
+
+# fill_corpid_template
+
+- name: 'shlib/cwb.sh: fill_corpid_template'
+  input:
+    # Characters special to sed in the corpus id are replaced as such
+    cmdline: |
+      shlib-call fill_corpid_template '/a/{corpid}/b_{corpid}.tsv' corp &&
+      shlib-call fill_corpid_template '{corpid}' 'x&y/z\w'
+  output:
+    stdout: |
+      /a/corp/b_corp.tsv
+      x&y/z\w
+    returncode: 0

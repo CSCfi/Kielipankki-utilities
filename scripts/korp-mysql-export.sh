@@ -151,7 +151,7 @@ export_by_corpus_tables () {
 mysql_export () {
     corpid=$1
     verbose 1 echo "Corpus $corpid"
-    outputdir_real=$(echo "$outputdir" | sed -e "s/{corpid}/$corpid/g")
+    outputdir_real=$(fill_corpid_template "$outputdir" $corpid)
     mkdir -p $outputdir_real
     corpid_u=$(echo "$corpid" | sed -e 's/.*/\U&\E/')
     for table in $tables_common; do

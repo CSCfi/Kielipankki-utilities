@@ -608,8 +608,8 @@ generate_vrt () {
 fill_dirtempl () {
     dirtempl=$1
     corpus_id=$2
-    echo "$dirtempl" |
-    sed -e "s,{corpname},$corpus_name,g; s,{corpid},$corpus_id,g"
+    fill_corpid_template "$dirtempl" "$corpus_id" |
+    sed -e "s,{corpname},$corpus_name,g"
 }
 
 vrt_file_is_uptodate () {
