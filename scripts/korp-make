@@ -18,7 +18,9 @@
 # - Run stages based on checksums of previous stage's output.
 # - Make multiple (related) corpora in the same package.
 # - Make parallel corpora.
-# - (?) Omit positional attributes with a full stop in their names.
+# - (?) Omit (instead of rejecting) positional attributes with a full
+#   stop or other invalid characters in their names in the
+#   positional-attributes comment.
 
 
 progname=`basename $0`
@@ -57,13 +59,16 @@ dependency parse information and name tags, or ZIP or (possibly compressed)
 tar archives containing such VRT files. If no input files are specified, read
 from the standard input or use a VRT file stored on a previous run for the
 same corpus. The input files are checked for consistency: the first positional
-attributes comment in the input must precede the first token line and end with
-\"-->\" on the same line; any other positional attributes comments must be
-identical to it; and all token lines must have the same number of fields, equal
-to the number of attributes in the comment, if any. If a check fails, terminate
-with an error. With --override-vrt-attributes, the comments need not be
-identical or precede the first token line, and the number of attributes in them
-need not match the number of fields.
+attributes comment in the input must precede the first token line, end with
+\"-->\" on the same line, and contain attribute names that begin with an ASCII
+letter, an underscore or a hyphen and contain only ASCII letters, digits,
+underscores and hyphens (possibly followed by a slash); any other positional
+attributes comments must be identical to it; and all token lines must have the
+same number of fields, equal to the number of attributes in the comment, if
+any. If a check fails, terminate with an error. With --override-vrt-attributes,
+the comments need not be identical, precede the first token line or contain
+valid names, and the number of attributes in them need not match the number of
+fields.
 
 If rerun on a corpus and processed data for the corpus exists, try to infer
 which processing stages need to be rerun. However, run all processing stages
@@ -148,8 +153,9 @@ override-vrt-attrs|override-vrt-attributes
     use the positional attributes specified with --input-attributes
     even if the input VRT contains a positional attributes comment;
     the positional attributes comments in the input files then need
-    not be identical or precede the first token line, and the number
-    of attributes in them need not match the number of fields
+    not be identical, precede the first token line or contain valid
+    names, and the number of attributes in them need not match the
+    number of fields
 omit-attributes|skip-attributes=ATTRS omit_attrs
     omit the positional input attributes listed in ATTRS (seprated by
     spaces)
@@ -916,6 +922,7 @@ stages=(
 # Check that:
 # - each positional-attributes comment ends with "-->" on the same line
 # - all token lines have the same number of fields
+# - the attribute names in the first comment are valid
 # - the first comment precedes the first token line
 # - the other comments are identical to the first one
 # - the number of fields equals the number of names in the first
@@ -923,8 +930,9 @@ stages=(
 #
 # With --override-vrt-attributes, the names in the comments are not
 # used, so only the first two checks are made. The first comment is
-# then output only if it precedes the first token line, and the other
-# comments are dropped without comparing them.
+# then output only if it precedes the first token line and its names
+# are valid, so that a rerun without the option cannot use invalid
+# names. The other comments are dropped without comparing them.
 #
 # The file name and the state from the previous input files are
 # passed in environment variables:
@@ -985,9 +993,28 @@ filter_input_vrt () {
                             or err("positional-attributes comment after"
                                    . " the first token line");
                     } else {
+                        # The names are used unquoted in korp-make, so
+                        # check that they contain no characters special
+                        # to the shell; "_" and names beginning with
+                        # "-" (such as "-" and "-1") are skipped, "/"
+                        # marks feature-set values. With
+                        # --override-vrt-attributes, the names are not
+                        # used, so drop a comment with invalid names
+                        # instead, so that a rerun without the option
+                        # cannot use them.
+                        $valid = 1;
+                        for $name (split(/ /, $names)) {
+                            if ($name !~ m{^[A-Za-z_-][A-Za-z0-9_-]*/?$}) {
+                                $override
+                                    or err("invalid positional attribute"
+                                           . " name \"$name\" in the"
+                                           . " comment");
+                                $valid = 0;
+                            }
+                        }
                         $posattrs = $names;
                         $expected = expected_fieldcount();
-                        print;
+                        print if ($valid);
                     }
                 } elsif ($names ne $posattrs && ! $override) {
                     err("positional attributes \"$names\" differ from"
@@ -1025,7 +1052,7 @@ filter_input_vrt () {
 }
 
 combine_input () {
-    local fname status file_token_count
+    local fname status file_token_count msg
     local posattrs= fieldcount=0
     local statefile=$tmp_prefix.input_state
     local errfile=$tmp_prefix.input_error
@@ -1074,6 +1101,13 @@ combine_input () {
 	fi
     fi
     if [ "x$override_vrt_attrs" != x ]; then
+        if [ "x$posattrs" != x ] &&
+               [ "$posattrs" != "$initial_input_attrs" ] &&
+               [ "$posattrs" != "word $initial_input_attrs" ]
+        then
+            msg="Overriding positional attributes \"$posattrs\" in the"
+            warn "$msg input VRT with \"$initial_input_attrs\""
+        fi
         # The attributes given with --input-attributes are those used
         posattrs=$initial_input_attrs
     fi
@@ -1100,7 +1134,6 @@ check_input_attrs () {
     local attrcount=
     local vrt_attrcount=
     local ud_check_attrs=
-    local msg
     # The names in the positional-attributes comment in $vrt_file
     local vrt_posattrs=
     # Attributes specified with --input-attributes
@@ -1114,11 +1147,6 @@ check_input_attrs () {
 	    # a feature-set attribute, so add it if needed.
 	    initial_input_attrs=$(suffix_word "$initial_input_attrs" lex /)
 	    verbose safe_echo "Using positional attributes named in the input VRT: $initial_input_attrs"
-        elif [ "$vrt_posattrs" != "$initial_input_attrs" ] &&
-                 [ "$vrt_posattrs" != "word $initial_input_attrs" ];
-	then
-            msg="Overriding positional attributes \"$vrt_posattrs\" in the"
-            warn "$msg input VRT with \"$initial_input_attrs\""
 	fi
     else
 	verbose safe_echo "No positional attributes named in the input VRT; using those listed with --input-attributes: $initial_input_attrs"

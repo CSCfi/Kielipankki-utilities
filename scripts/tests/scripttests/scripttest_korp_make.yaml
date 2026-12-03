@@ -996,6 +996,75 @@
       korp-make: Input file in.vrt, line 1: positional-attributes comment without the closing "-->"
     file:corpora/vrt/testcorp/testcorp.vrt: null
 
+- name: 'korp-make: Terminate on an invalid attribute name in the comment'
+  input:
+    # The names are used unquoted in korp-make, so a name such as l*
+    # could match files in the current directory
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word l* pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file in.vrt, line 1: invalid positional attribute name "l*" in the comment
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Invalid attribute names with --override-vrt-attributes'
+  input:
+    # The names in an overridden comment are not used, so they are not
+    # checked; the comment is dropped, so that a rerun without
+    # --override-vrt-attributes cannot use the names, and
+    # check_input_attrs adds a comment with the names given with
+    # --input-attributes
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --override-vrt-attributes \
+          --input-attributes "lemma pos" testcorp in.vrt &&
+      grep '^<!--' corpora/vrt/testcorp/testcorp.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word l* pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+  output:
+    returncode: 0
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma lemmacomp pos -->
+    stderr: |
+      korp-make: Warning: Overriding positional attributes "word l* pos" in the input VRT with "lemma pos"
+
+- name: 'korp-make: Skipped attribute names beginning with a hyphen in the comment'
+  input:
+    # Names beginning with "-" are skipped, so they need not begin with
+    # a letter
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/p-ATT/ {print $2}'
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word - pos -1 -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	x	N	y
+      </sentence>
+      </text>
+  output:
+    returncode: 0
+    stdout: |
+      word
+      pos
+    stderr: ''
+
 - name: 'korp-make: Error in standard input'
   input:
     # The error message names standard input as the input file
