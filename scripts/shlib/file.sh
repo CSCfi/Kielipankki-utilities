@@ -156,48 +156,111 @@ _init_compress_info () {
 # comprcat [--tar-args tar_args] [--files filespec] [file ...]
 #
 # Output file(s) given as arguments, decompressing compressed files or
-# tar or zip archives. If no file is specified, output standard input.
-# If --tar-args is specified pass tar_args to tar. If --files is
-# specified, extract only files matching filespec (possibly with
-# wildcards) from a tar or zip archive.
+# tar or zip archives. If no file is specified (or the first argument
+# is empty), output standard input. If --tar-args is specified, pass
+# tar_args to tar. If --files is specified, extract only files
+# matching filespec (possibly with wildcards) from a tar or zip
+# archive.
+#
+# Add a missing final newline to each archive member and, if more than
+# one file is specified, to each file, so that the last line of a file
+# is not joined with the first line of the next one.
 #
 # Return the exit code of the first file whose output failed (for
 # example, a corrupt compressed file), but output the remaining files.
 # Stop if the reader has exited (SIGPIPE, exit code 141).
 comprcat () {
-    local tar_args unzip_args fname ext status retval
+    local tar_args filespec fname ext status retval add_newline \
+          members member
     if [ "x$1" = "x--tar-args" ]; then
 	tar_args=$2
 	shift 2
     fi
     if [ "x$1" = "x--files" ]; then
-	tar_args="$tar_args --wildcards $2"
-	unzip_args="$2"
+        # The pattern is kept quoted when passed to tar and unzip, so
+        # that the shell does not expand it
+	filespec=$2
 	shift 2
     fi
     if [ "x$1" = x ]; then
 	cat
     else
         retval=0
+        add_newline=
+        if [ $# -gt 1 ]; then
+            add_newline=1
+        fi
 	for fname in "$@"; do
 	    if [ ! -r "$fname" ]; then
 		error "Unable to read input file: $fname"
 	    fi
 	    case "$fname" in
 		*.tar | *.tar.?z* | *.tar.z?* | *.t?z* | *.tz?* )
-		    tar -xaOf "$fname" $tar_args
+                    # GNU tar runs the command for each member; the
+                    # program is passed in the environment. The member
+                    # command stops tar with SIGTERM if the reader has
+                    # exited, so wait for tar in a subshell whose
+                    # stderr (but not that of tar) is discarded, so
+                    # that the shell does not print "Terminated". (tar
+                    # is executed in an inner subshell, as dash would
+                    # print the message with the redirections of tar
+                    # in effect.)
+                    (
+                        (
+                            export _comprcat_tar_member_prog
+                            exec tar -xaf "$fname" \
+                                 --to-command="$_comprcat_tar_member_cmd" \
+                                 $tar_args \
+                                 ${filespec:+--wildcards "$filespec"} \
+                                 2>&3 3>&-
+                        )
+                        exit $?
+                    ) 3>&2 2> /dev/null
+                    status=$?
+                    if [ $status = 143 ]; then
+                        status=141
+                    fi
+                    (exit $status)
 		    ;;
 		*.zip )
-		    unzip -p "$fname" $unzip_args
+                    # Output each member (listed one per line, skipping
+                    # directories) separately to add a missing newline
+                    members=$(unzip -Z1 "$fname" ${filespec:+"$filespec"})
+                    status=$?
+                    while [ $status = 0 ] && read -r member; do
+                        case $member in
+                            "" | */ )
+                                ;;
+                            * )
+                                _comprcat_add_newline \
+                                    unzip -p "$fname" "$member" ||
+                                    status=$?
+                                ;;
+                        esac
+                    done <<EOF
+$members
+EOF
+                    (exit $status)
 		    ;;
 		* )
                     ext=${fname##*.}
                     if word_in $ext "$compress_exts"; then
                         # Assume that the compression programs support
                         # options -d -c to decompress to stdout
-                        eval "\$compress_prog_$ext -d -c \"$fname\""
+                        if [ "x$add_newline" != x ]; then
+                            eval "_comprcat_add_newline \
+                                      \$compress_prog_$ext -d -c \"\$fname\""
+                        else
+                            eval "\$compress_prog_$ext -d -c \"\$fname\""
+                        fi
                     else
-		        cat "$fname"
+		        cat "$fname" &&
+                            if [ "x$add_newline" != x ] &&
+                                   [ -s "$fname" ] &&
+                                   [ "$(tail -c1 "$fname" | wc -l)" = 0 ]
+                            then
+                                echo
+                            fi
                     fi
 		    ;;
 	    esac
@@ -211,6 +274,57 @@ comprcat () {
 	done
         return $retval
     fi
+}
+
+# The Perl program run by tar in comprcat for each member of a tar
+# archive: copy the member from stdin to stdout, adding a missing
+# final newline. GNU tar ignores SIGPIPE, also in the command, so a
+# sed or cat in its place would print "Broken pipe" errors and tar
+# would read the rest of the archive if the reader of the output had
+# exited. Instead, on EPIPE, stop tar (the parent process, as the
+# command is run with exec) silently with SIGTERM.
+_comprcat_tar_member_prog='
+    sub write_out {
+        my ($data) = @_;
+        while (length($data)) {
+            my $count = syswrite(STDOUT, $data);
+            if (! defined($count)) {
+                if ($!{EPIPE}) {
+                    kill("TERM", getppid());
+                    exit(141);
+                }
+                die "comprcat: Cannot write output: $!\n";
+            }
+            substr($data, 0, $count) = "";
+        }
+    }
+    $last = "\n";
+    while ($count = sysread(STDIN, $buf, 65536)) {
+        write_out($buf);
+        $last = substr($buf, -1);
+    }
+    defined($count)
+        or die "comprcat: Cannot read tar archive member: $!\n";
+    write_out("\n") if ($last ne "\n");'
+_comprcat_tar_member_cmd='exec perl -e "$_comprcat_tar_member_prog"'
+
+# _comprcat_add_newline cmd [arg ...]
+#
+# Run cmd with args, adding a missing final newline to its output, and
+# return the exit code of cmd. As sh has no PIPESTATUS, the exit code
+# is passed via file descriptor 3 to a command substitution, and the
+# output of the pipeline via descriptor 4 to the standard output.
+_comprcat_add_newline () {
+    local status
+    {
+        status=$(
+            {
+                { "$@" 3>&- 4>&-; echo $? >&3; } |
+                    LC_ALL=C sed -e '$a\' >&4 4>&-
+            } 3>&1
+        )
+    } 4>&1
+    return $status
 }
 
 
