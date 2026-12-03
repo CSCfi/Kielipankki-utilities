@@ -1369,9 +1369,13 @@ extract_random_seed () {
     if [ "$random_seed" = "$random_seed_default" ]; then
         random_seed=$corpus
     fi
+    # Write to a temporary file first, so that a partial file would
+    # not be taken as complete by test_skip_extract_random_seed on a
+    # rerun
     run_cmd $vrt_extract_seed --separator=" " --baseseed="$random_seed" \
             --count=$cnt --distance=random --last=$input_token_count \
-            $vrt_file > $seed_file
+            $vrt_file > "$seed_file.new" &&
+        mv "$seed_file.new" "$seed_file"
 }
 
 test_skip_extract_random_seed () {
@@ -1756,7 +1760,7 @@ add_attrs_to_registry () {
 }
 
 cwb_encode () {
-    local structnames reg_opt
+    local structnames reg_opt regfile_tmp
     echo_verb "  Inferring structural attributes from the VRT file"
     structnames=$(grep '^<' $vrt_file | run_cmd $vrt_list_struct_attrs) ||
         return
@@ -1764,7 +1768,14 @@ cwb_encode () {
     reg_opt=
     # For new corpora, let cwb-encode generate the registry file
     if [ "x$augment_data" = x ]; then
-	reg_opt="-R $cwb_regdir/$corpus"
+        # cwb-encode writes the registry file even if its input ends
+        # prematurely because of an error, so write it to a temporary
+        # directory and move it to the registry only after success, so
+        # that test_skip_cwb_encode would not skip encoding on a rerun.
+        # (The file name must be the corpus id.)
+        mkdir -p "$tmp_prefix.registry" || return
+        regfile_tmp=$tmp_prefix.registry/$corpus
+        reg_opt="-R $regfile_tmp"
         # Create the registry directory only if it does not exist, as
         # ensure_perms would also change the group and permissions of
         # the existing registry files. Do not create missing parent
@@ -1786,8 +1797,10 @@ cwb_encode () {
 	-xsB -c utf8 $(add_prefix "-P " $input_attrs) \
         $(add_prefix "-S " $structnames) ||
         return
-    # For existing corpora, add the new new attributes to the registry
-    if [ "x$augment_data" != x ]; then
+    if [ "x$augment_data" = x ]; then
+        mv "$regfile_tmp" "$cwb_regdir/$corpus" || return
+    else
+        # For existing corpora, add the new attributes to the registry
 	add_attrs_to_registry "$structnames"
     fi
 }
@@ -1865,9 +1878,15 @@ extract_info () {
 
 extract_lemgrams () {
     local lemgram_attrnum=$(word_index lex/ $input_attrs)
+    local outfile=$tsvdir/${corpus}_lemgrams.tsv.gz
+    # Write to a temporary file first, so that a partial file would
+    # not be taken as complete by test_skip_extract_lemgrams on a rerun
+    # (with set -o pipefail in main, a failure of the extractor also
+    # skips mv)
     run_cmd $vrt_extract_lemgrams --corpus-id $corpus --lemgram-field $lemgram_attrnum \
 	$vrt_file |
-    gzip > $tsvdir/${corpus}_lemgrams.tsv.gz
+    gzip > "$outfile.new" &&
+        mv "$outfile.new" "$outfile"
 }
 
 test_skip_extract_lemgrams () {
@@ -1932,7 +1951,9 @@ test_skip_extract_wordpict_rels () {
 }
 
 add_name_attrs () {
-    run_cmd $vrt_add_name_attrs $corpus @data @data
+    # --force regenerates the name attributes left incomplete by an
+    # interrupted previous run (see test_skip_add_name_attrs)
+    run_cmd $vrt_add_name_attrs --force $corpus @data @data
 }
 
 test_skip_add_name_attrs () {
@@ -1940,7 +1961,14 @@ test_skip_add_name_attrs () {
 	echo "requested not to add"
     elif ! word_in "nertag" "$input_attrs"; then
 	echo "NER tags not present (positional attribute nertag)"
-    elif corpus_has_attr $corpus s ne_ex; then
+    elif corpus_has_attr $corpus s ne_ex &&
+             [ -e "$datadir/nerbio.crc" ] &&
+             [ ! -e "$datadir/nerbio.corpus.rev" ]; then
+        # vrt-add-name-attrs.sh adds ne_ex to the registry before
+        # indexing and compressing nerbio with cwb_index_posattr,
+        # which removes nerbio.corpus.rev only after cwb-compress-rdx
+        # has succeeded (cwb-compress-rdx creates nerbio.crc at its
+        # start)
 	echo "already present"
     fi
 }

@@ -46,7 +46,9 @@ Options:
   --text-sort-attribute ATTRNAME
   --verify-order
   --no-encode
-  --force
+  --force         regenerate the name attributes if they already exist
+                  (with name_vrt_file @data, nertag is kept and only
+                  nerbio is re-encoded)
   --verbose
 EOF
     exit 0

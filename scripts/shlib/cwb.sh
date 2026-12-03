@@ -437,15 +437,16 @@ cwb_registry_add_structattr () {
 # cwb_index_posattr corpus attrname ...
 #
 # Index and compress encoded CWB positional attributes attrname in
-# corpus (without using cwb-make).
+# corpus (without using cwb-make). Return a non-zero exit code if a
+# CWB program fails.
 cwb_index_posattr () {
     local _corpus _attrname
     _corpus=$1
     shift
     for _attrname in $*; do
-	$cwb_bindir/cwb-makeall -M 2000 $_corpus $_attrname
-	$cwb_bindir/cwb-huffcode -P $_attrname $_corpus
-	$cwb_bindir/cwb-compress-rdx -P $_attrname $_corpus
+        $cwb_bindir/cwb-makeall -M 2000 $_corpus $_attrname || return
+        $cwb_bindir/cwb-huffcode -P $_attrname $_corpus || return
+        $cwb_bindir/cwb-compress-rdx -P $_attrname $_corpus || return
 	for ext in "" .rdx .rev; do
 	    rm "$corpus_root/data/$_corpus/$_attrname.corpus$ext"
 	done

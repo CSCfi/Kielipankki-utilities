@@ -127,26 +127,33 @@ generate_timedata () {
 	paste $tmp_prefix.date$fromto.tsv $tmp_prefix.time$fromto.tsv |
 	tr -d '\t' > $tmp_prefix.$fromto.tsv
     done
+    # Write the files with the suffix .new and rename them only after
+    # checking them, so that partial or invalid files are not taken as
+    # complete (for example, by korp-make on a rerun)
     paste $tmp_prefix.text.tsv $tmp_prefix.from.tsv $tmp_prefix.to.tsv |
     gawk -F"$tab" '{print "'"$_corpus_u"'\t" $3 "\t" $4 "\t" $2 - $1 + 1}' |
     $progdir/timespans-adjust-granularity.py \
 	--granularity=second --from-field=2 --to-field=3 --count-field=4 |
-    sort | gzip > $timedata_tsv
-    zcat $timedata_tsv |
+    sort | gzip > $timedata_tsv.new
+    zcat $timedata_tsv.new |
     $progdir/timespans-adjust-granularity.py \
 	--granularity=day --from-field=2 --to-field=3 --count-field=4 |
-    sort | gzip > $timedata_date_tsv
+    sort | gzip > $timedata_date_tsv.new
     tokencnt=$($descr_corpus $_corpus | gawk '/^size / {print $NF}')
     for file in $timedata_tsv $timedata_date_tsv; do
         timedata_tokencnt=$(
-            zcat $file |
+            zcat $file.new |
 	    gawk -F"$tab" '{s+=$4} END {print s}'
 	)
         if [ "x$timedata_tokencnt" != "x$tokencnt" ]; then
             echo "Error: Corpus has $tokencnt tokens but database table in $file $timedata_tokencnt tokens"
+            rm -f $timedata_tsv.new $timedata_date_tsv.new
             exit 1
         fi
     done
+    mv $timedata_tsv.new $timedata_tsv &&
+        mv $timedata_date_tsv.new $timedata_date_tsv ||
+        exit 1
     if [ "x$import" != x ]; then
 	echo_verb "  Importing data into the Korp MySQL database"
 	$progdir/korp-mysql-import.sh --prepare-tables \

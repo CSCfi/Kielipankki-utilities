@@ -306,6 +306,26 @@
     returncode: 0
 
 
+# cwb_index_posattr
+
+- name: 'shlib/cwb.sh: cwb_index_posattr: Failure'
+  input:
+    # The exit code of a failing CWB program is returned, and the
+    # following programs are not run
+    cmdline: |
+      mkdir bin &&
+      printf '#! /bin/sh\necho "$0 $*"\nexit 3\n' > bin/cwb-makeall &&
+      printf '#! /bin/sh\necho "$0 $*"\n' > bin/cwb-huffcode &&
+      chmod +x bin/* &&
+      CWB_BINDIR=$PWD/bin shlib-call cwb_index_posattr corp attr > out
+      echo $? && sed -e "s|$PWD|.|g" out
+  output:
+    stdout: |
+      3
+      ./bin/cwb-makeall -M 2000 corp attr
+    returncode: 0
+
+
 # fill_corpid_template
 
 - name: 'shlib/cwb.sh: fill_corpid_template'

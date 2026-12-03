@@ -1234,6 +1234,34 @@
       </ne>
       .	_	O
 
+- name: 'korp-make: Rerun name attributes after interrupted compression (legacy)'
+  input:
+    # Simulate a run interrupted in cwb-compress-rdx for nerbio: a
+    # partial nerbio.crc, nerbio.corpus.rev not yet removed and the
+    # stage not marked as done. The rerun must not skip the stage.
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      build () {
+          korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+              --no-wordpicture testcorp in.vrt
+      } &&
+      build && d=corpora/data/testcorp &&
+      cp $d/nerbio.crc nerbio.crc.orig &&
+      head -c 10 nerbio.crc.orig > $d/nerbio.crc &&
+      touch $d/nerbio.corpus.rev &&
+      sed -i -e '/^add_name_attrs:/,$d' corpora/vrt/testcorp/testcorp.stages &&
+      build && cmp nerbio.crc.orig $d/nerbio.crc &&
+      [ ! -e $d/nerbio.corpus.rev ] && echo ok
+    file:in.vrt: *vrt-nertag
+  output:
+    # vrt-add-name-attrs.sh --force reports regenerating the attributes
+    stdout: |
+      Name attributes seem to exist already in corpus testcorp; regenerating them because --force was specified
+      ok
+    stderr:
+      regex: '^vrt-add-name-attrs\.sh: Warning: Name attributes already appear to exist in registry file [^\n]*/corpora/registry/testcorp\n$'
+    returncode: 0
+
 - name: 'korp-make: --no-name-attrs with nertag (legacy)'
   input:
     cmdline: |
