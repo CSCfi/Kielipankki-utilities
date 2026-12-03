@@ -885,6 +885,53 @@
 
 # Legacy name attributes from NER tags in nertag
 
+- name: 'korp-make: No tokens in the input'
+  input:
+    # The VRT file is removed, so that a rerun would not reuse it
+    # without checking the number of tokens, and the input attribute
+    # names are not recorded
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt;
+      echo $? && ls corpora/vrt/testcorp
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      </text>
+  output:
+    stdout: |
+      1
+      testcorp.opts
+    stderr: |
+      korp-make: No tokens in the input
+
+- name: 'korp-make: Token count differs when augmenting'
+  input:
+    # The augmenting VRT file is removed, so that a rerun would not
+    # reuse it without checking the number of tokens
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --augment-data testcorp aug.vrt;
+      echo $? &&
+      ls corpora/vrt/testcorp/testcorp-augm.* 2> /dev/null | wc -l
+    file:in.vrt: *vrt-ud2-minimal
+    file:aug.vrt: |
+      <!-- #vrt positional-attributes: word extra -->
+      <text>
+      <sentence>
+      kissa	x
+      koira	y
+      </sentence>
+      </text>
+  output:
+    stdout: |
+      1
+      0
+    stderr: |
+      korp-make: The number of tokens in the input (2) differs from that in the existing corpus data (1)
+
 - name: 'korp-make: Terminate on a token line differing from the first one'
   input:
     # Without a positional-attributes comment, the number of fields is

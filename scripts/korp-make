@@ -1059,13 +1059,17 @@ combine_input () {
             < "$statefile"
         input_token_count=$((input_token_count + file_token_count))
     done > "$vrt_file"
+    # Remove $vrt_file also on the following errors, so that a rerun
+    # does not reuse it without the checks
     if [ "$input_token_count" = 0 ]; then
-	error "No tokens in the input"
+        rm -f "$vrt_file"
+        error "No tokens in the input"
     fi
     echo_verb "  $input_token_count tokens in the input VRT"
     if [ "x$augment_data" != x ]; then
 	existing_token_count=$(get_corpus_token_count $corpus)
 	if [ "$input_token_count" != "$existing_token_count" ]; then
+            rm -f "$vrt_file"
 	    error "The number of tokens in the input ($input_token_count) differs from that in the existing corpus data ($existing_token_count)"
 	fi
     fi
