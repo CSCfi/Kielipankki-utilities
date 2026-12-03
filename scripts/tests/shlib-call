@@ -47,6 +47,9 @@ fi
 # are not visible to the shlib modules when sourcing them.
 args=( "$@" )
 set --
+# As the positional parameters are cleared, shlib/base.sh must not
+# re-execute this script if SIGPIPE is ignored.
+shlib_no_sigpipe_reset=1
 
 . "$scriptdir/korp-lib.sh"
 

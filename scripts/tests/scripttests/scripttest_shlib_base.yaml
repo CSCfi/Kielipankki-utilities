@@ -56,3 +56,77 @@
     stdout: |
       1
       shlib-call: Cannot create a temporary directory in ./tmp
+
+
+# Re-executing the script if SIGPIPE is ignored
+#
+# The tests run a script t.sh that loads shlib (korp-lib.sh) and
+# outputs its arguments and the first line of a long output of seq;
+# with SIGPIPE ignored, seq would print a "Broken pipe" error. The
+# script is started with SIGPIPE ignored with Perl.
+
+- name: 'shlib/base.sh: Re-execute with SIGPIPE ignored (Bash)'
+  input:
+    cmdline: |
+      printf '%s\n' '#! /bin/bash' 'progname=t.sh' \
+          "scriptdir=$(dirname "$(command -v shlib-call)")/.." \
+          '. "$scriptdir/korp-lib.sh"' 'echo "[$1] [$2]"' \
+          'seq 100000 | head -1' > t.sh &&
+      chmod +x t.sh &&
+      perl -e '$SIG{PIPE} = "IGNORE"; exec @ARGV' ./t.sh "a b" c
+  output:
+    stdout: |
+      [a b] [c]
+      1
+    stderr: ''
+    returncode: 0
+
+- name: 'shlib/base.sh: Re-execute with SIGPIPE ignored (sh)'
+  input:
+    # The script is run with sh explicitly, so it is re-executed with
+    # the same shell
+    cmdline: |
+      printf '%s\n' 'progname=t.sh' \
+          "scriptdir=$(dirname "$(command -v shlib-call)")/.." \
+          '. "$scriptdir/korp-lib.sh"' 'echo "[$1] [$2]"' \
+          'seq 100000 | head -1' > t.sh &&
+      perl -e '$SIG{PIPE} = "IGNORE"; exec @ARGV' sh ./t.sh "a b" c
+  output:
+    stdout: |
+      [a b] [c]
+      1
+    stderr: ''
+    returncode: 0
+
+- name: 'shlib/base.sh: No re-execution with shlib_no_sigpipe_reset'
+  input:
+    # seq prints a "Broken pipe" error as SIGPIPE remains ignored
+    cmdline: |
+      printf '%s\n' '#! /bin/bash' 'progname=t.sh' \
+          'shlib_no_sigpipe_reset=1' \
+          "scriptdir=$(dirname "$(command -v shlib-call)")/.." \
+          '. "$scriptdir/korp-lib.sh"' 'seq 100000 | head -1' > t.sh &&
+      chmod +x t.sh &&
+      perl -e '$SIG{PIPE} = "IGNORE"; exec @ARGV' ./t.sh
+  output:
+    stdout: |
+      1
+    stderr:
+      regex: 'seq: write error: Broken pipe'
+
+- name: 'shlib/base.sh: No re-execution when loaded in a function'
+  input:
+    # The positional parameters of the function are not those of the
+    # script, so the script is not re-executed
+    cmdline: |
+      printf '%s\n' '#! /bin/bash' 'progname=t.sh' \
+          "scriptdir=$(dirname "$(command -v shlib-call)")/.." \
+          'load () { . "$scriptdir/korp-lib.sh"; }' 'load x' \
+          'seq 100000 | head -1' > t.sh &&
+      chmod +x t.sh &&
+      perl -e '$SIG{PIPE} = "IGNORE"; exec @ARGV' ./t.sh
+  output:
+    stdout: |
+      1
+    stderr:
+      regex: 'seq: write error: Broken pipe'
