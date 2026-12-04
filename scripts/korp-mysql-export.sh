@@ -23,7 +23,8 @@ matching corpora in the corpus registry are processed."
 optspecs='
 c|corpus-root=DIR "$corpus_root" { set_corpus_root "$1" }
     use DIR as the root directory of corpus files for the source files
-    (CORPUS_ROOT) (default: $corpus_root)
+    (CORPUS_ROOT) and DIR/registry as the CWB registry (default:
+    $corpus_root)
 o|output-dir=DIRTEMPL "CORPUS_ROOT/$tsvsubdir" outputdir
     use DIRTEMPL as the output directory template for TSV files;
     DIRTEMPL is a directory name possibly containing placeholder
@@ -150,7 +151,7 @@ export_by_corpus_tables () {
 mysql_export () {
     corpid=$1
     verbose 1 echo "Corpus $corpid"
-    outputdir_real=$(echo "$outputdir" | sed -e "s/{corpid}/$corpid/g")
+    outputdir_real=$(fill_corpid_template "$outputdir" $corpid)
     mkdir -p $outputdir_real
     corpid_u=$(echo "$corpid" | sed -e 's/.*/\U&\E/')
     for table in $tables_common; do

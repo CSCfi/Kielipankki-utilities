@@ -27,7 +27,8 @@ f|force
     force overwriting the target if it exists, but make a timestamped
     backup copy of an existing target (CORPUS -> CORPUS-YYYYMMDDHHMMSS)
 c|corpus-root=DIR "$corpus_root" { set_corpus_root "$1" }
-    use DIR as the root directory of corpus files
+    use DIR as the root directory of corpus files and DIR/registry as
+    the CWB registry, unless --registry is specified
 r|registry=DIR "$cwb_regdir" { set_corpus_registry "$1" }
     use DIR as the CWB registry
 '

@@ -45,7 +45,8 @@ generator=CODE
     may contain spaces if they are quoted appropriately. CODE may also
     contain a shell pipeline.
 c|corpus-root=DIR "$corpus_root" { set_corpus_root "$1" }
-    Use DIR as the root directory of corpus files.
+    Use DIR as the root directory of corpus files and DIR/registry as
+    the CWB registry.
 v|verbose
     Output some progress information.
 '

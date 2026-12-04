@@ -27,6 +27,8 @@ ne_struct=ne
 ne_attrs="name fulltype ex type subtype placename placename_source"
 attr_nertag=nertag
 attr_bio=nerbio
+# Positional attributes encoded (and to be indexed) by encode
+new_posattrs=
 
 
 usage () {
@@ -44,7 +46,9 @@ Options:
   --text-sort-attribute ATTRNAME
   --verify-order
   --no-encode
-  --force
+  --force         regenerate the name attributes if they already exist
+                  (with name_vrt_file @data, nertag is kept and only
+                  nerbio is re-encoded)
   --verbose
 EOF
     exit 0
@@ -215,12 +219,30 @@ verify_names_vrt_order () {
 }
 
 encode () {
+    local fields attr
     verbose echo_timestamp "Encoding the name data for CWB"
     mkdir -p "$datadir"
-    cut -d"$tab" -f2,3 "$names_vrt_file" |
+    # With @data, $attr_nertag is taken from the corpus, so encode
+    # only $attr_bio
+    if [ "x$name_vrt" = "x@data" ]; then
+        new_posattrs=$attr_bio
+        fields=3
+    else
+        new_posattrs="$attr_nertag $attr_bio"
+        fields=2,3
+    fi
+    # Remove the existing data files of the attributes to be encoded
+    # (when regenerating them with --force), as cwb-encode would not
+    # remove the old compressed files and indexes, which CWB would
+    # still use with the new lexicon
+    for attr in $new_posattrs; do
+        rm -f "$datadir/$attr".*
+    done
+    cut -d"$tab" -f$fields "$names_vrt_file" |
     $progdir/vrt-convert-chars.py --encode |
     $cwb_bindir/cwb-encode -d "$datadir" -xsB -cutf8 \
-	-p - -P $attr_nertag -P $attr_bio -S $ne_struct:0+${ne_attrs// /+} \
+        -p - $(add_prefix "-P " $new_posattrs) \
+        -S $ne_struct:0+${ne_attrs// /+} \
 	-0 text -0 paragraph -0 sentence
 }
 
@@ -241,7 +263,7 @@ add_registry_attrs () {
 
 index_posattrs () {
     verbose echo_timestamp "Indexing and compressing the new positional attributes"
-    cwb_index_posattr $corpus $attr_nertag $attr_bio > /dev/null
+    cwb_index_posattr $corpus $new_posattrs > /dev/null
 }
 
 
@@ -251,9 +273,11 @@ if [ "x$verify_order" != "x" ]; then
     verify_names_vrt_order
 fi
 if [ "x$encode" != x ]; then
-    encode
+    encode ||
+        error "Encoding the name data failed"
     add_registry_attrs
-    index_posattrs
+    index_posattrs ||
+        error "Indexing and compressing the name attributes failed"
 fi
 verbose echo_timestamp "Compressing the names VRT file"
 gzip -f "$names_vrt_file"

@@ -416,7 +416,7 @@ extract_vrt () {
     corp=$1
     verbose_msg="Writing VRT output of corpus $corp to"
     if [ "x$outfile_templ" != "x-" ]; then
-        outfile=$(echo "$outfile_templ" | sed -e "s/{corpid}/$corp/g")
+        outfile=$(fill_corpid_template "$outfile_templ" $corp)
         if [ -e "$outfile" ] && [ "x$overwrite" = x ]; then
             warn "Skipping corpus $corp: output file $outfile already exists"
             return

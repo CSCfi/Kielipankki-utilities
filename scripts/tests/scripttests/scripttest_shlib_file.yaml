@@ -1,0 +1,205 @@
+
+# scripttestlib tests for shlib/file.sh, using shlib-call
+
+
+- defaults:
+    input:
+      shell: true
+      file:a.txt: |
+        a1
+        a2
+      file:b.txt: |
+        b1
+
+
+# comprcat
+
+- name: 'shlib/file.sh: comprcat: Plain and gzipped files'
+  input:
+    cmdline: gzip b.txt && shlib-call comprcat a.txt b.txt.gz a.txt
+  output:
+    stdout: |
+      a1
+      a2
+      b1
+      a1
+      a2
+    stderr: ''
+    returncode: 0
+
+- name: 'shlib/file.sh: comprcat: Standard input'
+  input:
+    cmdline: shlib-call comprcat < a.txt
+  output:
+    stdout: |
+      a1
+      a2
+    returncode: 0
+
+- name: 'shlib/file.sh: comprcat: Corrupt compressed file before others'
+  input:
+    # The exit code of the failure is returned although the last file
+    # succeeds, and the remaining files are output
+    cmdline: printf 'not gzip\n' > bad.gz && shlib-call comprcat bad.gz a.txt
+  output:
+    stdout: |
+      a1
+      a2
+    stderr:
+      regex: 'gzip: bad\.gz: not in gzip format\n$'
+    returncode: 1
+
+- name: 'shlib/file.sh: comprcat: Corrupt compressed file as the last'
+  input:
+    cmdline: printf 'not gzip\n' > bad.gz && shlib-call comprcat a.txt bad.gz
+  output:
+    stdout: |
+      a1
+      a2
+    stderr:
+      regex: 'gzip: bad\.gz: not in gzip format\n$'
+    returncode: 1
+
+- name: 'shlib/file.sh: comprcat: Unreadable file'
+  input:
+    cmdline: shlib-call comprcat a.txt missing.txt
+  output:
+    stdout: |
+      a1
+      a2
+    stderr: "shlib-call: Unable to read input file: missing.txt\n"
+    returncode: 1
+
+- name: 'shlib/file.sh: comprcat: Reader exits early'
+  input:
+    # The reader (head) exits before the input has been read, so cat
+    # gets SIGPIPE (exit code 141) and comprcat stops: it does not try
+    # to read the nonexistent second file, which would be an error
+    cmdline: |
+      seq 100000 > big.txt &&
+      shlib-call --eval \
+          'comprcat big.txt nonexistent | head -1; echo "${PIPESTATUS[0]}"'
+  output:
+    stdout: |
+      1
+      141
+    stderr: ''
+    returncode: 0
+
+- name: 'shlib/file.sh: comprcat: Reader exits early, tar archive (Bash)'
+  input:
+    # GNU tar ignores SIGPIPE, also in the command run for each member,
+    # so stopping tar silently needs special handling
+    cmdline: |
+      seq 100000 > big.txt && cp big.txt big2.txt &&
+      tar czf t.tgz big.txt big2.txt &&
+      shlib-call --eval \
+          'comprcat t.tgz nonexistent | head -1; echo "${PIPESTATUS[0]}"'
+  output:
+    stdout: |
+      1
+      141
+    stderr: ''
+    returncode: 0
+
+- name: 'shlib/file.sh: comprcat: Reader exits early, tar archive (sh)'
+  input:
+    # dash would print "Terminated" if tar were not run in a subshell
+    cmdline: |
+      seq 100000 > big.txt && cp big.txt big2.txt &&
+      tar czf t.tgz big.txt big2.txt &&
+      printf '%s\n' 'progname=t.sh' \
+          "scriptdir=$(dirname "$(command -v shlib-call)")/.." \
+          '. "$scriptdir/korp-lib.sh"' \
+          'comprcat t.tgz nonexistent | head -1' > t.sh &&
+      sh ./t.sh
+  output:
+    stdout: |
+      1
+    stderr: ''
+    returncode: 0
+
+
+- name: 'shlib/file.sh: comprcat: Missing final newlines in several files'
+  input:
+    # A missing final newline is added to each file if there are
+    # several, but not to a single file
+    cmdline: |
+      printf 'c1\nc2' > c.txt && printf 'd1' > d.txt && gzip -k d.txt &&
+      shlib-call comprcat c.txt d.txt.gz c.txt && echo --- &&
+      shlib-call comprcat c.txt
+  output:
+    stdout: "c1\nc2\nd1\nc1\nc2\n---\nc1\nc2"
+    returncode: 0
+
+- name: 'shlib/file.sh: comprcat: Missing final newlines in tar members'
+  input:
+    cmdline: |
+      mkdir d && printf 'c1\nc2' > d/c.txt && printf 'd1' > d/d.txt &&
+      tar czf t.tgz d/c.txt d/d.txt &&
+      shlib-call comprcat t.tgz
+  output:
+    stdout: "c1\nc2\nd1\n"
+    returncode: 0
+
+- name: 'shlib/file.sh: comprcat: Missing final newlines in zip members'
+  input:
+    cmdline: |
+      mkdir d && printf 'c1\nc2' > d/c.txt && printf 'd1' > d/d.txt &&
+      zip -q z.zip d/c.txt d/d.txt &&
+      shlib-call comprcat z.zip
+  output:
+    stdout: "c1\nc2\nd1\n"
+    returncode: 0
+  status: 'skipif: os.system("command -v zip > /dev/null 2>&1") != 0'
+
+- name: 'shlib/file.sh: comprcat: --files is not expanded by the shell'
+  input:
+    # The pattern *d.txt would match d.txt in the current directory
+    # if expanded by the shell
+    cmdline: |
+      mkdir d && printf 'c1\n' > d/c.txt && printf 'd1\n' > d/d.txt &&
+      tar czf t.tgz d && zip -qr z.zip d && touch d.txt &&
+      shlib-call comprcat --files '*d.txt' t.tgz z.zip
+  output:
+    stdout: "d1\nd1\n"
+    stderr: ''
+    returncode: 0
+  status: 'skipif: os.system("command -v zip > /dev/null 2>&1") != 0'
+
+
+# mkdir_perms
+
+- name: 'shlib/file.sh: mkdir_perms: Missing parent directories'
+  input:
+    # The directory arguments get the permissions $fileperms, also if
+    # they exist. The created parent directories get read, write and
+    # search permissions for the group, but those for others follow
+    # the umask (077), and the existing parent is not changed.
+    cmdline: |
+      umask 077 && mkdir -p old/sub &&
+      shlib-call --eval 'fileperms=ug+rwX,o+rX
+          mkdir_perms old/new/a/b old/sub' &&
+      stat -c '%A %n' old old/new old/new/a old/new/a/b old/sub
+  output:
+    stdout: |
+      drwx------ old
+      drwxrwx--- old/new
+      drwxrwx--- old/new/a
+      drwxrwxr-x old/new/a/b
+      drwxrwxr-x old/sub
+    returncode: 0
+
+
+# find_dir_with_file
+
+- name: 'shlib/file.sh: find_dir_with_file'
+  input:
+    cmdline: |
+      mkdir -p d/x d/y/z && touch d/y/z/f.pm &&
+      shlib-call find_dir_with_file f.pm d &&
+      shlib-call find_dir_with_file g.pm d
+  output:
+    stdout: |
+      d/y/z
+    returncode: 0

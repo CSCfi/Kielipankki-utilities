@@ -43,9 +43,11 @@ s|set-info=KEY:VALUE * { set_info "$1" }
     "Description"; this option can be repeated multiple times
 info-from-file=FILENAME { read_info_file < "$1" }
     read information items to be added from file FILENAME
-tsv-dir=DIR tsvdir
+tsv-dir=DIRTEMPL tsvdir
     extract FirstDate and LastDate information from
-    DIR/CORPUS_timedata.tsv.gz instead of the MySQL database
+    DIR/CORPUS_timedata.tsv.gz instead of the MySQL database, where DIR
+    is DIRTEMPL with the placeholder {corpid} replaced with the corpus
+    id CORPUS
 t|test
     test whether the .info files need updating
 u|update
@@ -155,7 +157,7 @@ get_date_mysql () {
 }
 
 get_date_tsv () {
-    local type corpname fieldnr sort_opts
+    local type corpname fieldnr sort_opts tsvdir_corpus
     type=$1
     corpname=$2
     if [ "x$type" = "xFirst" ]; then
@@ -165,7 +167,8 @@ get_date_tsv () {
 	fieldnr=3
 	sort_opts=-nr
     fi
-    comprcat $tsvdir/${corpus}_timedata.tsv* |
+    tsvdir_corpus=$(fill_corpid_template "$tsvdir" $corpname)
+    comprcat "$tsvdir_corpus/${corpname}_timedata.tsv"* |
     cut -d"$tab" -f$fieldnr |
     grep -v '^0*$' |
     sort $sort_opts |
@@ -191,7 +194,8 @@ get_date () {
     corpname=$2
     date=
     if [ "x$tsvdir" != x ]; then
-        tsvfile=$tsvdir/${corpname}_timedata.tsv
+        tsvfile=$(fill_corpid_template "$tsvdir" $corpname)
+        tsvfile=$tsvfile/${corpname}_timedata.tsv
 	if test_compr_file -s "$tsvfile"; then
 	    date=$(get_date_tsv "$@")
             if [ "x$date" = x ]; then

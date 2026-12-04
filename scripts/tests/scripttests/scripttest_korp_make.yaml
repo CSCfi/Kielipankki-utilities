@@ -1,0 +1,1296 @@
+
+# scripttestlib tests for korp-make
+#
+# The tests require CWB and CWB/Perl (cwb-make) and are skipped if
+# cwb-encode is not on $PATH. korp-make uses the CWB tools in
+# $CWB_BINDIR and cwb-make in $CWB_PERL_BINDIR or, if unset, in the
+# first directory of default_cwb_bindirs in shlib/site.sh containing
+# cwb-describe-corpus or cwb-make, respectively, or in the directory
+# of the program on $PATH (see shlib/cwb.sh). The tests do not use
+# MySQL, as --import-database is not specified.
+#
+# Each test builds corpus testcorp under corpora/ in the test
+# directory: the VRT and TSV files are under corpora/vrt/testcorp.
+# CORPUS_REGISTRY is set to empty, as korp-make would otherwise warn
+# that it overrides an inherited CORPUS_REGISTRY with corpora/registry.
+# CWB data is checked by writing the output of cwb-describe-corpus and
+# cwb-decode to files in the command line.
+#
+# CWB data encodes space, slash, <, > and | as characters U+007F to
+# U+0083. To decode them, the output of cwb-decode -C is passed to
+# vrt-tools/vrt-convert-chars --decode, as in korp-make; for
+# structural attributes, it requires cwb-decode -S with an
+# attribute specification (such as ne:0+name+type), so that the
+# output contains VRT-style start tags. The command lines running
+# vrt-convert-chars add vrt-tools to $PATH, as the test functions add
+# only scripts and scripts/tests.
+#
+# The input texts contain datefrom, dateto, timefrom and timeto, so
+# korp-make does not try to extract them with vrt-extract-timespans.
+
+
+# Input and expected output
+
+- defs:
+    - &vrt-basic |
+      <!-- #vrt positional-attributes: word ref lemma pos msd dephead deprel -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <paragraph>
+      <sentence>
+      Iso	1	iso	A	NUM_Sg|CASE_Nom	2	amod
+      kissa	2	kissa	N	NUM_Sg|CASE_Nom	3	nsubj
+      söi	3	syödä	V	PRS_Sg3|VOICE_Act|TENSE_Prt|MOOD_Ind	0	ROOT
+      kalan	4	kala	N	NUM_Sg|CASE_Gen	3	dobj
+      kotipihalla	5	koti|piha	N	NUM_Sg|CASE_Ade	3	nommod
+      .	6	.	Punct	_	3	punct
+      </sentence>
+      </paragraph>
+      </text>
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <paragraph>
+      <sentence>
+      Koira	1	koira	N	NUM_Sg|CASE_Nom	2	nsubj
+      nukkui	2	nukkua	V	PRS_Sg3|VOICE_Act|TENSE_Prt|MOOD_Ind	0	ROOT
+      .	3	.	Punct	_	2	punct
+      </sentence>
+      </paragraph>
+      </text>
+
+    # UD attributes with suffix _ud2
+    - &vrt-ud2 |
+      <!-- #vrt positional-attributes: word ref lemma_ud2 pos_ud2 msd_ud2 dephead_ud2 deprel_ud2 -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <paragraph>
+      <sentence>
+      Iso	1	iso	ADJ	Case=Nom|Degree=Pos|Number=Sing	2	amod
+      kissa	2	kissa	NOUN	Case=Nom|Number=Sing	3	nsubj
+      söi	3	syödä	VERB	Mood=Ind|Tense=Past|VerbForm=Fin	0	root
+      kalan	4	kala	NOUN	Case=Gen|Number=Sing	3	obj
+      kotipihalla	5	koti#piha	NOUN	Case=Ade|Number=Sing	3	obl
+      .	6	.	PUNCT	_	3	punct
+      </sentence>
+      </paragraph>
+      </text>
+
+    # Legacy NER tags (FiNER) in positional attribute nertag
+    - &vrt-nertag |
+      <!-- #vrt positional-attributes: word ref lemma pos msd dephead deprel nertag -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <paragraph>
+      <sentence>
+      Matti	1	Matti	N	NUM_Sg|CASE_Nom	2	nsubj	EnamexPrsHum/
+      asuu	2	asua	V	PRS_Sg3|VOICE_Act|TENSE_Prs|MOOD_Ind	0	ROOT	_
+      Uudessa	3	uusi	A	NUM_Sg|CASE_Ine	4	amod	EnamexLocGpl
+      Kaupungissa	4	Kaupunki	N	NUM_Sg|CASE_Ine	2	nommod	/EnamexLocGpl
+      .	5	.	Punct	_	2	punct	_
+      </sentence>
+      </paragraph>
+      </text>
+
+    # Output VRT for *vrt-basic: korp-make adds lemmacomp, lex and
+    # structure ids (from the fixed seed)
+    - &vrt-basic-out |
+      <!-- #vrt positional-attributes: word ref lemma lemmacomp pos msd dephead deprel lex/ -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959" id="t-4c63e3b3-b6a594e4">
+      <paragraph id="p-4c63e3b3-b6a594e4-65123752">
+      <sentence id="s-4c63e3b3-b6a594e4-5878938d">
+      Iso	1	iso	iso	A	NUM_Sg|CASE_Nom	2	amod	|iso..jj.1|
+      kissa	2	kissa	kissa	N	NUM_Sg|CASE_Nom	3	nsubj	|kissa..nn.1|
+      söi	3	syödä	syödä	V	PRS_Sg3|VOICE_Act|TENSE_Prt|MOOD_Ind	0	ROOT	|syödä..vb.1|
+      kalan	4	kala	kala	N	NUM_Sg|CASE_Gen	3	dobj	|kala..nn.1|
+      kotipihalla	5	kotipiha	koti|piha	N	NUM_Sg|CASE_Ade	3	nommod	|kotipiha..nn.1|
+      .	6	.	.	Punct	_	3	punct	|...xx.1|
+      </sentence>
+      </paragraph>
+      </text>
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959" id="t-4c63e3b3-abbee0e1">
+      <paragraph id="p-4c63e3b3-abbee0e1-d7debff2">
+      <sentence id="s-4c63e3b3-abbee0e1-0090e8de">
+      Koira	1	koira	koira	N	NUM_Sg|CASE_Nom	2	nsubj	|koira..nn.1|
+      nukkui	2	nukkua	nukkua	V	PRS_Sg3|VOICE_Act|TENSE_Prt|MOOD_Ind	0	ROOT	|nukkua..vb.1|
+      .	3	.	.	Punct	_	2	punct	|...xx.1|
+      </sentence>
+      </paragraph>
+      </text>
+
+    # Attributes of the corpus built from *vrt-basic, as listed by
+    # cwb-describe-corpus -s
+    - &attrs-basic |
+      p-ATT word
+      p-ATT ref
+      p-ATT lemma
+      p-ATT lemmacomp
+      p-ATT pos
+      p-ATT msd
+      p-ATT dephead
+      p-ATT deprel
+      p-ATT lex
+      s-ATT text
+      s-ATT text_title
+      s-ATT text_datefrom
+      s-ATT text_dateto
+      s-ATT text_timefrom
+      s-ATT text_timeto
+      s-ATT text_id
+      s-ATT paragraph
+      s-ATT paragraph_id
+      s-ATT sentence
+      s-ATT sentence_id
+
+
+- defaults:
+    input:
+      shell: true
+      envvars:
+        CORPUS_REGISTRY: ''
+      # korp-make runs a number of subprocesses
+      timeout: 120
+    output:
+      returncode: 0
+      # Check stderr in all tests, so that error messages are shown
+      # if korp-make fails
+      stderr: ''
+    status: 'skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0'
+
+
+# Basic corpus build, with word picture relations
+
+- name: 'korp-make: CWB only on $PATH'
+  input:
+    # No default CWB directories, so CWB is found only on $PATH
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/-ATT/ {print $1, $2}'
+    envvars:
+      CWB_BINDIR: ''
+      CWB_PERL_BINDIR: ''
+      default_cwb_bindirs: /nonexistent
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: *attrs-basic
+
+- name: 'korp-make: -c overrides an inherited CORPUS_REGISTRY'
+  input:
+    # The registry file is written to corpora/registry, not to the
+    # directory in CORPUS_REGISTRY
+    cmdline: |
+      CORPUS_REGISTRY=$PWD/other/registry \
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      ls corpora/registry &&
+      test ! -e other
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: "testcorp\n"
+    stderr:
+      regex: |-
+        ^korp-make: Warning: Using registry directory .*/corpora/registry instead of .*/other/registry in environment variable CORPUS_REGISTRY\n$
+
+- name: 'korp-make: Inherited CORPUS_REGISTRY is passed to subscripts'
+  input:
+    # Without -c, korp-make uses the inherited CORPUS_REGISTRY, and so
+    # do korp-convert-timedata.sh and korp-make-corpus-package.sh,
+    # although korp-make passes them its corpus root with
+    # --corpus-root: the time data is extracted and the package created
+    # from the corpus in other/registry
+    cmdline: |
+      mkdir other &&
+      CORPUS_ROOT=$PWD/corpora CORPUS_REGISTRY=$PWD/other/registry \
+      korp-make --no-logging --quiet --no-wordpicture testcorp in.vrt \
+          > /dev/null 2> stderr.out &&
+      ! grep 'registry' stderr.out &&
+      ls other/registry corpora/vrt/testcorp/testcorp_timedata.tsv.gz &&
+      tar tzf corpora/pkgs/testcorp/*.tgz | grep -c '/registry/testcorp$'
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: |
+      corpora/vrt/testcorp/testcorp_timedata.tsv.gz
+
+      other/registry:
+      testcorp
+      1
+    returncode: 0
+
+- name: 'korp-make: Basic build'
+  input:
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/-ATT/ {print $1, $2}' > describe.out &&
+      cwb-decode -r corpora/registry -C testcorp \
+          -P word -P lemma -P lemmacomp -P lex \
+          -S text:0+title+datefrom+dateto+timefrom+timeto |
+          vrt-convert-chars --decode > decode.out &&
+      LC_ALL=C ls corpora/vrt/testcorp/*_rels*
+    file:in.vrt: *vrt-basic
+  output:
+    # Word picture relation files
+    stdout: |
+      corpora/vrt/testcorp/testcorp_rels.tsv.gz
+      corpora/vrt/testcorp/testcorp_rels_dep_rel.tsv.gz
+      corpora/vrt/testcorp/testcorp_rels_head_rel.tsv.gz
+      corpora/vrt/testcorp/testcorp_rels_rel.tsv.gz
+      corpora/vrt/testcorp/testcorp_rels_sentences.tsv.gz
+      corpora/vrt/testcorp/testcorp_rels_strings.tsv.gz
+    file:corpora/vrt/testcorp/testcorp.vrt: *vrt-basic-out
+    file:corpora/vrt/testcorp/testcorp-complete.vrt: *vrt-basic-out
+    file:describe.out: *attrs-basic
+    file:decode.out: |
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      Iso	iso	iso	|iso..jj.1|
+      kissa	kissa	kissa	|kissa..nn.1|
+      söi	syödä	syödä	|syödä..vb.1|
+      kalan	kala	kala	|kala..nn.1|
+      kotipihalla	kotipiha	koti|piha	|kotipiha..nn.1|
+      .	.	.	|...xx.1|
+      </text>
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      Koira	koira	koira	|koira..nn.1|
+      nukkui	nukkua	nukkua	|nukkua..vb.1|
+      .	.	.	|...xx.1|
+      </text>
+
+
+# Input attributes
+
+- name: 'korp-make: Input attributes with suffix _ud2'
+  input:
+    # korp-make removes the suffix _ud2 and uses the UD lemgram
+    # mapping, compound boundary marker and word picture relation
+    # mapping
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt &&
+      zcat corpora/vrt/testcorp/testcorp_rels_rel.tsv.gz
+    file:in.vrt: *vrt-ud2
+  output:
+    stdout: |
+      ADV	1
+      AT	1
+      OBJ	1
+      SS	1
+    file:corpora/vrt/testcorp/testcorp.vrt: |
+      <!-- #vrt positional-attributes: word ref lemma lemmacomp pos msd dephead deprel lex/ -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959" id="t-4c63e3b3-ae0eeb59">
+      <paragraph id="p-4c63e3b3-ae0eeb59-ea6ae733">
+      <sentence id="s-4c63e3b3-ae0eeb59-b4134311">
+      Iso	1	iso	iso	ADJ	Case=Nom|Degree=Pos|Number=Sing	2	amod	|iso..jj.1|
+      kissa	2	kissa	kissa	NOUN	Case=Nom|Number=Sing	3	nsubj	|kissa..nn.1|
+      söi	3	syödä	syödä	VERB	Mood=Ind|Tense=Past|VerbForm=Fin	0	root	|syödä..vb.1|
+      kalan	4	kala	kala	NOUN	Case=Gen|Number=Sing	3	obj	|kala..nn.1|
+      kotipihalla	5	kotipiha	koti#piha	NOUN	Case=Ade|Number=Sing	3	obl	|kotipiha..nn.1|
+      .	6	.	.	PUNCT	_	3	punct	|...xx.1|
+      </sentence>
+      </paragraph>
+      </text>
+
+- name: 'korp-make: Input attributes with suffix _ud2 and --no-lemgrams'
+  input:
+    # Minimal UD input without lex: vrt-add-lemma-nobound finds lemma
+    # by the name in the positional-attributes comment, so
+    # check_input_attrs must replace lemma_ud2 in the comment first
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma_ud2 pos_ud2 -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kotipihalla	koti#piha	NOUN
+      </sentence>
+      </text>
+  output:
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: |-
+        ^<!-- #vrt positional-attributes: word lemma lemmacomp pos -->\n(.*\n)*kotipihalla\tkotipiha\tkoti#piha\tNOUN\n
+
+- name: 'korp-make: No extra pass for the positional-attributes comment'
+  input:
+    # The comment is replaced once in check_input_attrs (removing _ud2)
+    # and once in add_lemgrams (adding lex/); vrt-add-lemma-nobound
+    # adds lemmacomp itself, so the final adjust_posattrs_comment stage
+    # is skipped. --verbose shows the commands run (with a trailing
+    # space, removed here).
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --verbose \
+          --no-wordpicture testcorp in.vrt |
+      grep 'Running: vrt_replace_posattr_names' | sed -e 's/ *$//'
+    file:in.vrt: &vrt-ud2-minimal |
+      <!-- #vrt positional-attributes: word lemma_ud2 pos_ud2 -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	NOUN
+      </sentence>
+      </text>
+  output:
+    stdout: |2
+        Running: vrt_replace_posattr_names 'word lemma pos'
+        Running: vrt_replace_posattr_names 'word lemma lemmacomp pos lex/'
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: |-
+        ^<!-- #vrt positional-attributes: word lemma lemmacomp pos lex/ -->\n
+    file:corpora/vrt/testcorp/testcorp.stages:
+      regex: '\nadjust_posattrs_comment: positional attributes not changed\n'
+
+- name: 'korp-make: No extra pass for the comment with --no-lemgrams'
+  input:
+    # Only check_input_attrs replaces the comment
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --verbose \
+          --no-wordpicture --no-lemgrams testcorp in.vrt |
+      grep 'Running: vrt_replace_posattr_names' | sed -e 's/ *$//'
+    file:in.vrt: *vrt-ud2-minimal
+  output:
+    stdout: |2
+        Running: vrt_replace_posattr_names 'word lemma pos'
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: |-
+        ^<!-- #vrt positional-attributes: word lemma lemmacomp pos -->\n
+    file:corpora/vrt/testcorp/testcorp.stages:
+      regex: '\nadjust_posattrs_comment: positional attributes not changed\n'
+
+- name: 'korp-make: --override-vrt-attributes'
+  input:
+    # vrt-add-lemma-nobound finds lemma by the name in the comment, so
+    # the comment must be replaced before it is run
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --override-vrt-attributes \
+          --input-attributes "lemma pos" testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word x y -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+  output:
+    stderr: |
+      korp-make: Warning: Overriding positional attributes "word x y" in the input VRT with "lemma pos"
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: |-
+        ^<!-- #vrt positional-attributes: word lemma lemmacomp pos lex/ -->\n(.*\n)*kissa\tkissa\tkissa\tN\t\|kissa\.\.nn\.1\|\n
+
+- name: 'korp-make: lex without slash in the comment'
+  input:
+    # lex is not added again, and the comment gets lex/ before
+    # cwb_encode, so that vrt-convert-chars does not encode the
+    # vertical bars in lex
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      cwb-lexdecode -r corpora/registry -P lex testcorp
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos lex -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N	|kissa..nn.1|
+      </sentence>
+      </text>
+  output:
+    stdout: "|kissa..nn.1|\n"
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: |-
+        ^<!-- #vrt positional-attributes: word lemma lemmacomp pos lex/ -->\n(.*\n)*kissa\tkissa\tkissa\tN\t\|kissa\.\.nn\.1\|\n
+
+
+# Rerun
+
+- name: 'korp-make: Appending standard output to a file'
+  input:
+    # The existing content of the file is kept, and the output of
+    # korp-make is appended
+    cmdline: |
+      echo before > out.txt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging \
+          --no-wordpicture testcorp in.vrt >> out.txt &&
+      head -1 out.txt &&
+      grep -c '^Making Korp corpus testcorp:$' out.txt
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: |
+      before
+      1
+
+- name: 'korp-make: Rerun without --force skips all stages'
+  input:
+    # The second run without --quiet, to get the message
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging \
+          --no-wordpicture testcorp in.vrt
+    file:in.vrt: *vrt-basic
+  output:
+    stdout:
+      regex: '\nAll processing stages completed on the previous run;'
+
+- name: 'korp-make: Rerun after a failure with suffix _ud2'
+  input:
+    # The first run fails in cwb_encode, as the registry directory is
+    # read-only; the rerun with the same options continues from
+    # cwb_encode and should still use the UD word picture relation
+    # mapping (output as in "Input attributes with suffix _ud2").
+    # in.vrt is made older, as korp-make discards the VRT file of the
+    # previous run unless it is newer than the input files.
+    cmdline: |
+      touch -d "1 minute ago" in.vrt &&
+      mkdir -p corpora/registry &&
+      chmod a-w corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt 2> /dev/null
+      chmod u+w corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt &&
+      zcat corpora/vrt/testcorp/testcorp_rels_rel.tsv.gz
+    file:in.vrt: *vrt-ud2
+  output:
+    stdout: |
+      ADV	1
+      AT	1
+      OBJ	1
+      SS	1
+  # Root could write to the read-only directory
+  status: >-
+    skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0
+    or os.geteuid() == 0
+
+- name: 'korp-make: --force removes only the TSV files of the corpus'
+  input:
+    # In a TSV directory shared with other corpora, --force removes the
+    # existing TSV files of testcorp (testcorp_rels.tsv.gz, not
+    # regenerated with --no-wordpicture) but not those of other
+    # corpora, also if their ids begin with testcorp_
+    cmdline: |
+      mkdir tsv &&
+      for f in other_lemgrams testcorp_rels testcorp_x_lemgrams \
+               testcorp_x_rels; do
+          echo x | gzip > tsv/$f.tsv.gz
+      done &&
+      korp-make -c "$PWD/corpora" --tsv-dir "$PWD/tsv" --force \
+          --no-package --no-logging --quiet --no-wordpicture \
+          testcorp in.vrt &&
+      LC_ALL=C ls tsv
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: |
+      other_lemgrams.tsv.gz
+      testcorp_lemgrams.tsv.gz
+      testcorp_timedata.tsv.gz
+      testcorp_timedata_date.tsv.gz
+      testcorp_x_lemgrams.tsv.gz
+      testcorp_x_rels.tsv.gz
+
+- name: 'korp-make: Rerun without input files with suffix _ud2'
+  input:
+    # The first run (without lemgrams) renames lemma_ud2 and pos_ud2 in
+    # the VRT file; the rerun adding lemgrams without input files
+    # should still use the UD lemgram part-of-speech mapping, based on
+    # the original names recorded in testcorp.input-posattrs. in.vrt
+    # is made older, as korp-make discards the VRT file of the
+    # previous run unless it is newer than the input files.
+    cmdline: |
+      touch -d "1 minute ago" in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp < /dev/null &&
+      cwb-lexdecode -r corpora/registry -P lex testcorp
+    file:in.vrt: *vrt-ud2-minimal
+  output:
+    # With the default (non-UD) mapping, NOUN would give "xx"
+    stdout: "|kissa..nn.1|\n"
+    file:corpora/vrt/testcorp/testcorp.input-posattrs: "word lemma_ud2 pos_ud2\n"
+
+- name: 'korp-make: Augmenting does not affect UD detection on reruns'
+  input:
+    # As in the previous test, but the corpus is augmented with an
+    # attribute between the runs: the augmenting run records the
+    # original attribute names in testcorp-augm.input-posattrs, so the
+    # rerun still finds the UD names in testcorp.input-posattrs
+    cmdline: |
+      touch -d "1 minute ago" in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --augment-data testcorp aug.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp < /dev/null &&
+      cwb-lexdecode -r corpora/registry -P lex testcorp
+    file:in.vrt: *vrt-ud2-minimal
+    file:aug.vrt: |
+      <!-- #vrt positional-attributes: word extra -->
+      <text>
+      <sentence>
+      kissa	x
+      </sentence>
+      </text>
+  output:
+    stdout: "|kissa..nn.1|\n"
+    file:corpora/vrt/testcorp/testcorp.input-posattrs: "word lemma_ud2 pos_ud2\n"
+    file:corpora/vrt/testcorp/testcorp-augm.input-posattrs: "word extra\n"
+
+- name: 'korp-make: UD detection on reruns after --override-vrt-attributes'
+  input:
+    # As in "Rerun without input files with suffix _ud2", but the
+    # first run overrides the comment of in.vrt with UD names:
+    # testcorp.input-posattrs records the names given with
+    # --input-attributes, which the first run used, so the rerun
+    # without --override-vrt-attributes also finds the UD names
+    cmdline: |
+      touch -d "1 minute ago" in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --override-vrt-attributes \
+          --input-attributes "lemma_ud2 pos_ud2" testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp < /dev/null &&
+      cwb-lexdecode -r corpora/registry -P lex testcorp
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	NOUN
+      </sentence>
+      </text>
+  output:
+    stdout: "|kissa..nn.1|\n"
+    stderr: |
+      korp-make: Warning: Overriding positional attributes "word lemma pos" in the input VRT with "lemma_ud2 pos_ud2"
+    file:corpora/vrt/testcorp/testcorp.input-posattrs: "lemma_ud2 pos_ud2\n"
+
+- name: 'korp-make: Rerun after an interrupted packaging stage'
+  input:
+    # Simulate an interruption in make_corpus_package after compressing
+    # the VRT files by removing the stage and the following ones from
+    # the stages file, and remove the package of the first run, so that
+    # the count shows that the rerun creates one; in.vrt is made older,
+    # as korp-make discards the VRT file of the previous run unless it
+    # is newer than the input files; standard output contains the tar
+    # file listing
+    cmdline: |
+      touch -d "1 minute ago" in.vrt &&
+      korp-make -c "$PWD/corpora" --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt > /dev/null 2> stderr1.out &&
+      sed -i -e '/^make_corpus_package:/,$d' \
+          corpora/vrt/testcorp/testcorp.stages &&
+      rm -r corpora/pkgs &&
+      korp-make -c "$PWD/corpora" --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt > /dev/null 2> stderr2.out &&
+      ls corpora/pkgs/testcorp | grep -c '^testcorp_korp_.*\.tgz$'
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: "1\n"
+    # Warnings from korp-make-corpus-package.sh are allowed
+    file:stderr1.out:
+      not-contains: 'korp-make: '
+    file:stderr2.out:
+      not-contains: 'korp-make: '
+    file:corpora/vrt/testcorp/testcorp.stages:
+      regex: '\nmake_corpus_package: done\n(.*\n)*Completed\n$'
+
+
+# Errors
+
+- name: 'korp-make: Terminate if cwb-encode fails'
+  input:
+    # cwb-encode cannot write the registry file to a read-only
+    # registry directory; make it writable afterwards for cleanup
+    cmdline: |
+      mkdir -p corpora/registry &&
+      chmod a-w corpora/registry &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt
+      status=$?
+      chmod u+w corpora/registry
+      exit $status
+    file:in.vrt: *vrt-basic
+  output:
+    returncode: 1
+    stderr:
+      regex: |-
+        korp-make: Terminating due to errors in subprocess cwb_encode \(exit code [1-9][0-9]*\)\n$
+    # The stage is not marked as done
+    file:corpora/vrt/testcorp/testcorp.stages:
+      not-contains: 'cwb_encode:'
+  # Root could write to the read-only directory
+  status: >-
+    skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0
+    or os.geteuid() == 0
+
+- name: 'korp-make: Do not create a missing parent of the registry'
+  input:
+    # The registry directory is created only if its parent exists.
+    # CORPUS_ROOT and CORPUS_REGISTRY are inherited, so the registry
+    # is not under the corpus root.
+    cmdline: |
+      CORPUS_ROOT=$PWD/corpora CORPUS_REGISTRY=$PWD/missing/registry \
+          korp-make --no-package --no-logging --quiet --no-wordpicture \
+          testcorp in.vrt
+      status=$?
+      test -e missing && echo "missing created"
+      exit $status
+    file:in.vrt: *vrt-basic
+  output:
+    returncode: 1
+    stdout: ''
+    stderr:
+      regex: |-
+        \nkorp-make: Cannot create registry directory .*/missing/registry\n$
+    file:corpora/vrt/testcorp/testcorp.stages:
+      not-contains: 'cwb_encode:'
+
+- name: 'korp-make: Terminate if creating the package fails'
+  input:
+    # korp-make-corpus-package.sh cannot create the package directory
+    # in a read-only corpora/pkgs; make it writable afterwards for
+    # cleanup
+    cmdline: |
+      mkdir -p corpora/pkgs &&
+      chmod a-w corpora/pkgs &&
+      korp-make -c "$PWD/corpora" --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt > /dev/null
+      status=$?
+      chmod u+w corpora/pkgs
+      exit $status
+    file:in.vrt: *vrt-basic
+  output:
+    returncode: 1
+    stderr:
+      regex: |-
+        \nkorp-make-corpus-package.sh: Cannot create package directory .*/corpora/pkgs/testcorp\nkorp-make: Terminating due to errors in subprocess make_corpus_package \(exit code 1\)\n$
+    # The stage is not marked as done
+    file:corpora/vrt/testcorp/testcorp.stages:
+      not-contains: 'make_corpus_package:'
+  # Root could write to the read-only directory
+  status: >-
+    skipif: os.system("command -v cwb-encode > /dev/null 2>&1") != 0
+    or os.geteuid() == 0
+
+- name: 'korp-make: Invalid corpus id'
+  input:
+    # Nothing is created under corpora/ (../x would be corpora/x)
+    cmdline: |
+      for id in 'test corp' ../x Testcorp 1corp; do
+          korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+              --no-wordpicture "$id" in.vrt
+          echo "$id: $?"
+      done
+      test ! -e corpora
+    file:in.vrt: *vrt-basic
+  output:
+    stdout: |
+      test corp: 1
+      ../x: 1
+      Testcorp: 1
+      1corp: 1
+    stderr: |
+      korp-make: Invalid corpus id "test corp": only characters a-z, 0-9, _ and - are allowed, and the first character must be a letter or _
+      korp-make: Invalid corpus id "../x": only characters a-z, 0-9, _ and - are allowed, and the first character must be a letter or _
+      korp-make: Invalid corpus id "Testcorp": only characters a-z, 0-9, _ and - are allowed, and the first character must be a letter or _
+      korp-make: Invalid corpus id "1corp": only characters a-z, 0-9, _ and - are allowed, and the first character must be a letter or _
+    returncode: 0
+
+- name: 'korp-make: Terminate if a VRT processing command fails'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --lemgram-posmap=nonexistent.tsv \
+          testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr:
+      regex: |-
+        korp-make: Terminating due to errors in subprocess vrt-add-lemgrams\.py \(exit code [1-9][0-9]*\)\n$
+    # The VRT file is not modified by the failed stage
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: '^<!-- #vrt positional-attributes: word lemma lemmacomp pos -->\n'
+    file:corpora/vrt/testcorp/testcorp.vrt.new: null
+    file:corpora/vrt/testcorp/testcorp.stages:
+      not-contains: 'add_lemgrams:'
+
+- name: 'korp-make: Terminate if an input file cannot be read'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt missing.vrt
+    file:in.vrt: *vrt-basic
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Unable to read input file: missing.vrt
+      korp-make: Terminating due to errors in subprocess combine_input (exit code 1)
+    file:corpora/vrt/testcorp/testcorp.stages: null
+    # The partial VRT file is removed, so that a rerun does not use it
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Terminate if a compressed input file is corrupt'
+  input:
+    # The corrupt file is not the last one, so its failure would be
+    # masked if the files were read with a single comprcat
+    cmdline: |
+      printf 'not gzip\n' > bad.vrt.gz &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp bad.vrt.gz in.vrt
+    file:in.vrt: *vrt-basic
+  output:
+    returncode: 1
+    stderr:
+      regex: |-
+        gzip: bad\.vrt\.gz: not in gzip format\nkorp-make: Terminating due to errors in subprocess combine_input \(exit code 1\)\n$
+    file:corpora/vrt/testcorp/testcorp.stages: null
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+
+# Checking the input VRT
+
+- defs:
+    - &vrt-small-a |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+    - &vrt-small-b |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <sentence>
+      koira	koira	N
+      </sentence>
+      </text>
+    # Output VRT of vrt-small-a followed by vrt-small-b with
+    # --no-lemgrams
+    - &vrt-small-ab-out |
+      <!-- #vrt positional-attributes: word lemma lemmacomp pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959" id="t-4c63e3b3-5d49200e">
+      <sentence id="s-4c63e3b3-5d49200e-3c8a6249">
+      kissa	kissa	kissa	N
+      </sentence>
+      </text>
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959" id="t-4c63e3b3-8442d826">
+      <sentence id="s-4c63e3b3-8442d826-d4fb96fd">
+      koira	koira	koira	N
+      </sentence>
+      </text>
+
+- name: 'korp-make: Input files with the same positional-attributes comment'
+  input:
+    # The comment of the second file is dropped
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp a.vrt b.vrt
+    file:a.vrt: *vrt-small-a
+    file:b.vrt: *vrt-small-b
+  output:
+    file:corpora/vrt/testcorp/testcorp.vrt: *vrt-small-ab-out
+
+- name: 'korp-make: Repeated identical positional-attributes comment'
+  input:
+    # The repeated comment is dropped (also if differing in
+    # whitespace); the input is read from stdin
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp < in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <!-- #vrt positional-attributes:  word  lemma pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <sentence>
+      koira	koira	N
+      </sentence>
+      </text>
+  output:
+    file:corpora/vrt/testcorp/testcorp.vrt: *vrt-small-ab-out
+
+- name: 'korp-make: Terminate on a differing positional-attributes comment'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp a.vrt b.vrt
+    file:a.vrt: *vrt-small-a
+    file:b.vrt: |
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+
+      <!-- #vrt positional-attributes: word lemma -->
+      <sentence>
+      koira	koira
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    # The line number includes empty lines
+    stderr: |
+      korp-make: Input file b.vrt, line 3: positional attributes "word lemma" differ from those in the first comment: "word lemma pos"
+    file:corpora/vrt/testcorp/testcorp.stages: null
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Terminate on a positional-attributes comment after a token'
+  input:
+    # A comment must precede the first token line of the first file,
+    # where korp-make looks for it
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --input-attributes "lemma pos" \
+          testcorp a.vrt b.vrt
+    file:a.vrt: |
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+    file:b.vrt: *vrt-small-b
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file b.vrt, line 1: positional-attributes comment after the first token line
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Terminate on a token line with a differing field count'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp a.vrt b.vrt
+    file:a.vrt: *vrt-small-a
+    file:b.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <sentence>
+      koira	koira	N
+      nukkui	nukkua
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file b.vrt, line 5: 2 fields on a token line, but 3 positional attributes in the comment
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+
+# Legacy name attributes from NER tags in nertag
+
+- name: 'korp-make: No tokens in the input'
+  input:
+    # The VRT file is removed, so that a rerun would not reuse it
+    # without checking the number of tokens, and the input attribute
+    # names are not recorded
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt;
+      echo $? && ls corpora/vrt/testcorp
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      </text>
+  output:
+    stdout: |
+      1
+      testcorp.opts
+    stderr: |
+      korp-make: No tokens in the input
+
+- name: 'korp-make: Token count differs when augmenting'
+  input:
+    # The augmenting VRT file is removed, so that a rerun would not
+    # reuse it without checking the number of tokens
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --augment-data testcorp aug.vrt;
+      echo $? &&
+      ls corpora/vrt/testcorp/testcorp-augm.* 2> /dev/null | wc -l
+    file:in.vrt: *vrt-ud2-minimal
+    file:aug.vrt: |
+      <!-- #vrt positional-attributes: word extra -->
+      <text>
+      <sentence>
+      kissa	x
+      koira	y
+      </sentence>
+      </text>
+  output:
+    stdout: |
+      1
+      0
+    stderr: |
+      korp-make: The number of tokens in the input (2) differs from that in the existing corpus data (1)
+
+- name: 'korp-make: Terminate on a token line differing from the first one'
+  input:
+    # Without a positional-attributes comment, the number of fields is
+    # compared with that on the first token line
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --input-attributes "lemma pos" \
+          testcorp a.vrt b.vrt
+    file:a.vrt: |
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+    file:b.vrt: |
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <sentence>
+      nukkui	nukkua
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file b.vrt, line 3: 2 fields on a token line, but 3 on the first one
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Terminate on token lines differing from the comment'
+  input:
+    # The first token line is checked against the comment
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa
+      nukkui	nukkua
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file in.vrt, line 4: 2 fields on a token line, but 3 positional attributes in the comment
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Terminate on an unclosed positional-attributes comment'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file in.vrt, line 1: positional-attributes comment without the closing "-->"
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Terminate on an invalid attribute name in the comment'
+  input:
+    # The names are used unquoted in korp-make, so a name such as l*
+    # could match files in the current directory
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word l* pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file in.vrt, line 1: invalid positional attribute name "l*" in the comment
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Invalid attribute names with --override-vrt-attributes'
+  input:
+    # The names in an overridden comment are not used, so they are not
+    # checked; the comment is dropped, so that a rerun without
+    # --override-vrt-attributes cannot use the names, and
+    # check_input_attrs adds a comment with the names given with
+    # --input-attributes
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --override-vrt-attributes \
+          --input-attributes "lemma pos" testcorp in.vrt &&
+      grep '^<!--' corpora/vrt/testcorp/testcorp.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word l* pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	N
+      </sentence>
+      </text>
+  output:
+    returncode: 0
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma lemmacomp pos -->
+    stderr: |
+      korp-make: Warning: Overriding positional attributes "word l* pos" in the input VRT with "lemma pos"
+
+- name: 'korp-make: Skipped attribute names beginning with a hyphen in the comment'
+  input:
+    # Names beginning with "-" are skipped, so they need not begin with
+    # a letter
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/p-ATT/ {print $2}'
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word - pos -1 -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	x	N	y
+      </sentence>
+      </text>
+  output:
+    returncode: 0
+    stdout: |
+      word
+      pos
+    stderr: ''
+
+- name: 'korp-make: Error in standard input'
+  input:
+    # The error message names standard input as the input file
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp < in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma pos -->
+      <sentence>
+      kissa	kissa
+      </sentence>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Input file standard input, line 3: 2 fields on a token line, but 3 positional attributes in the comment
+    file:corpora/vrt/testcorp/testcorp.vrt: null
+
+- name: 'korp-make: Missing final newline and empty lines in the input'
+  input:
+    # The empty line is removed and the missing final newline of a.vrt
+    # added, so that its last line is not joined with the first line
+    # of b.vrt
+    cmdline: |
+      printf '%s\n\n%s\n%s\n%s\n%s' \
+          '<!-- #vrt positional-attributes: word lemma pos -->' \
+          '<text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">' \
+          '<sentence>' 'kissa	kissa	N' '</sentence>' > a.vrt &&
+      printf '\n</text>' >> a.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp a.vrt b.vrt
+    file:b.vrt: *vrt-small-b
+  output:
+    returncode: 0
+    file:corpora/vrt/testcorp/testcorp.vrt: *vrt-small-ab-out
+
+- name: 'korp-make: Filtering and reordering positional attributes'
+  input:
+    # The attributes are filtered and reordered and the comment
+    # rewritten in a single pass, so the final stage does not adjust
+    # the comment
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --verbose \
+          --no-wordpicture --no-lemgrams testcorp in.vrt |
+          grep 'Running: vrt_replace_posattr_names' | wc -l
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: lemma word _ pos -->
+      <text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      kissa	kissa	Z	N
+      </sentence>
+      </text>
+  output:
+    stdout: "0\n"
+    file:corpora/vrt/testcorp/testcorp.vrt:
+      regex: '^<!-- #vrt positional-attributes: word lemma lemmacomp pos -->\n(.*\n)*kissa\tkissa\tkissa\tN\n'
+    file:corpora/vrt/testcorp/testcorp.stages:
+      regex: '\nadjust_posattrs_comment: positional attributes not changed\n'
+
+- name: 'korp-make: SIGPIPE ignored by the caller'
+  input:
+    # korp-make started with SIGPIPE ignored (as by some job runners)
+    # completes without "Broken pipe" errors from commands whose
+    # reader exits early (input larger than the pipe buffer)
+    cmdline: |
+      {
+          echo '<!-- #vrt positional-attributes: word lemma pos -->'
+          echo '<text title="Eka" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">'
+          echo '<sentence>'
+          seq 20000 | sed -e 's/.*/kissa&\tkissa\tN/'
+          echo '</sentence>'
+          echo '</text>'
+      } > in.vrt &&
+      perl -e '$SIG{PIPE} = "IGNORE"; exec @ARGV' \
+          korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+              --no-wordpicture --no-lemgrams testcorp in.vrt &&
+      tail -1 corpora/vrt/testcorp/testcorp.stages
+  output:
+    stdout: "Completed\n"
+    stderr: ''
+    returncode: 0
+
+- name: 'korp-make: Comments ignored with --override-vrt-attributes'
+  input:
+    # The differing comment of b.vrt and the comment of c.vrt after
+    # the first token line are dropped without errors
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams --override-vrt-attributes \
+          --input-attributes "lemma pos" testcorp a.vrt b.vrt &&
+      grep -c '^<!--' corpora/vrt/testcorp/testcorp.vrt
+    file:a.vrt: *vrt-small-a
+    file:b.vrt: |
+      <!-- #vrt positional-attributes: word lemma msd -->
+      <text title="Toka" datefrom="20221101" dateto="20221130" timefrom="000000" timeto="235959">
+      <sentence>
+      koira	koira	N
+      <!-- #vrt positional-attributes: word base pos -->
+      nukkui	nukkua	V
+      </sentence>
+      </text>
+  output:
+    returncode: 0
+    stdout: "1\n"
+    stderr: ''
+
+- name: 'korp-make: Name attributes from nertag (legacy)'
+  input:
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/-ATT/ {print $1, $2}' > describe.out &&
+      cwb-decode -r corpora/registry -C testcorp \
+          -P word -P nertag -P nerbio \
+          -S ne:0+name+fulltype+ex+type+subtype+placename+placename_source |
+          vrt-convert-chars --decode > decode.out &&
+      ls corpora/vrt/testcorp/*_names*
+    file:in.vrt: *vrt-nertag
+  output:
+    # The names VRT file is not removed
+    stdout: |
+      corpora/vrt/testcorp/testcorp_names.vrt.gz
+    # vrt-add-name-attrs.sh indexes only nerbio, not nertag already
+    # compressed by cwb-make, so cwb-huffcode and cwb-compress-rdx do
+    # not output "Index compression requires the REVCORP component"
+    stderr: ''
+    file:describe.out: |
+      p-ATT word
+      p-ATT ref
+      p-ATT lemma
+      p-ATT lemmacomp
+      p-ATT pos
+      p-ATT msd
+      p-ATT dephead
+      p-ATT deprel
+      p-ATT nertag
+      p-ATT lex
+      p-ATT nerbio
+      s-ATT text
+      s-ATT text_title
+      s-ATT text_datefrom
+      s-ATT text_dateto
+      s-ATT text_timefrom
+      s-ATT text_timeto
+      s-ATT text_id
+      s-ATT paragraph
+      s-ATT paragraph_id
+      s-ATT sentence
+      s-ATT sentence_id
+      s-ATT ne
+      s-ATT ne_name
+      s-ATT ne_fulltype
+      s-ATT ne_ex
+      s-ATT ne_type
+      s-ATT ne_subtype
+      s-ATT ne_placename
+      s-ATT ne_placename_source
+    file:decode.out: |
+      <ne name="Matti" fulltype="EnamexPrsHum" ex="ENAMEX" type="PRS" subtype="HUM" placename="" placename_source="">
+      Matti	EnamexPrsHum/	B
+      </ne>
+      asuu	_	O
+      <ne name="Uudessa Kaupunki" fulltype="EnamexLocGpl" ex="ENAMEX" type="LOC" subtype="GPL" placename="Uudessa Kaupunki" placename_source="ner">
+      Uudessa	EnamexLocGpl	B
+      Kaupungissa	/EnamexLocGpl	I
+      </ne>
+      .	_	O
+
+- name: 'korp-make: Rerun name attributes after interrupted compression (legacy)'
+  input:
+    # Simulate a run interrupted in cwb-compress-rdx for nerbio: a
+    # partial nerbio.crc, nerbio.corpus.rev not yet removed and the
+    # stage not marked as done. The rerun must not skip the stage.
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      build () {
+          korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+              --no-wordpicture testcorp in.vrt
+      } &&
+      build && d=corpora/data/testcorp &&
+      cp $d/nerbio.crc nerbio.crc.orig &&
+      head -c 10 nerbio.crc.orig > $d/nerbio.crc &&
+      touch $d/nerbio.corpus.rev &&
+      sed -i -e '/^add_name_attrs:/,$d' corpora/vrt/testcorp/testcorp.stages &&
+      build && cmp nerbio.crc.orig $d/nerbio.crc &&
+      [ ! -e $d/nerbio.corpus.rev ] && echo ok
+    file:in.vrt: *vrt-nertag
+  output:
+    # vrt-add-name-attrs.sh --force reports regenerating the attributes
+    stdout: |
+      Name attributes seem to exist already in corpus testcorp; regenerating them because --force was specified
+      ok
+    stderr:
+      regex: '^vrt-add-name-attrs\.sh: Warning: Name attributes already appear to exist in registry file [^\n]*/corpora/registry/testcorp\n$'
+    returncode: 0
+
+- name: 'korp-make: --no-name-attrs with nertag (legacy)'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-name-attrs testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/-ATT/ {print $1, $2}' > describe.out
+    file:in.vrt: *vrt-nertag
+  output:
+    file:describe.out: |
+      p-ATT word
+      p-ATT ref
+      p-ATT lemma
+      p-ATT lemmacomp
+      p-ATT pos
+      p-ATT msd
+      p-ATT dephead
+      p-ATT deprel
+      p-ATT nertag
+      p-ATT lex
+      s-ATT text
+      s-ATT text_title
+      s-ATT text_datefrom
+      s-ATT text_dateto
+      s-ATT text_timefrom
+      s-ATT text_timeto
+      s-ATT text_id
+      s-ATT paragraph
+      s-ATT paragraph_id
+      s-ATT sentence
+      s-ATT sentence_id
+    file:corpora/vrt/testcorp/testcorp_names.vrt.gz: null

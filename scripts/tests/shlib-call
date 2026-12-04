@@ -1,0 +1,60 @@
+#! /bin/bash
+# -*- coding: utf-8 -*-
+
+# shlib-call: Load shlib modules and call a shlib function, for testing
+# shlib functions with scripttestlib
+#
+# Usage:
+#   shlib-call [--libs LIBS] FUNC [ARG ...]
+#   shlib-call [--libs LIBS] --eval CODE
+#
+# Load the shlib modules (with their dependencies) listed in the
+# space-separated LIBS (default: those loaded by korp-lib.sh) and run
+# FUNC with ARGs, or CODE with eval, exiting with its exit code. --eval
+# is for checking variables set when loading the modules and for
+# sequences of commands.
+#
+# Messages from shlib functions use "shlib-call" as the program name.
+# Temporary files are removed on exit as in other scripts using
+# shlib/cleanup.sh (if loaded).
+
+
+progname=$(basename "$0")
+progdir=$(dirname "$0")
+# korp-lib.sh and shlib/loadlibs.sh find shlib via $scriptdir
+scriptdir=$progdir/..
+
+usage () {
+    echo "Usage: $progname [--libs LIBS] FUNC [ARG ...]
+       $progname [--libs LIBS] --eval CODE" >&2
+    exit 2
+}
+
+if [ "x$1" = x--libs ]; then
+    [ $# -ge 2 ] || usage
+    shlib_required_libs=$2
+    shift 2
+fi
+eval_code=
+if [ "x$1" = x--eval ]; then
+    [ $# -eq 2 ] || usage
+    eval_code=$2
+    shift 2
+fi
+[ "x$eval_code" != x ] || [ $# -ge 1 ] || usage
+
+# Save the arguments and clear the positional parameters, so that they
+# are not visible to the shlib modules when sourcing them.
+args=( "$@" )
+set --
+# As the positional parameters are cleared, shlib/base.sh must not
+# re-execute this script if SIGPIPE is ignored.
+shlib_no_sigpipe_reset=1
+
+. "$scriptdir/korp-lib.sh"
+
+if [ "x$eval_code" != x ]; then
+    eval "$eval_code"
+else
+    "${args[@]}"
+fi

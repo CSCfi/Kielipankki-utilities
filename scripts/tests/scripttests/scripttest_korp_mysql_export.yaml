@@ -1,0 +1,34 @@
+
+# scripttestlib tests for korp-mysql-export.sh
+#
+# The tests do not require CWB, as they only check how corpora are
+# looked up in the registry.
+# The function for showing paths relative to the test directory is in
+# scripts/tests/korp-test-funcs.sh, which also replaces MySQL with a
+# fake client that always fails, so that the tests never access a real
+# Korp database.
+
+
+- defaults:
+    input:
+      shell: true
+      envvars:
+        CORPUS_REGISTRY: ''
+      timeout: 120
+
+
+- name: 'korp-mysql-export.sh: -c overrides an inherited CORPUS_REGISTRY'
+  input:
+    # The corpus is looked up in corpora/registry, which does not have
+    # it, so no tables are exported
+    cmdline: |
+      . korp-test-funcs.sh && mkdir -p corpora/registry &&
+      CORPUS_REGISTRY=$PWD/other/registry \
+      korp-mysql-export.sh -c "$PWD/corpora" -o "$PWD/tsv" nosuch 2>&1 |
+          rel
+  output:
+    stdout:
+      regex: |-
+        ^korp-mysql-export.sh: Warning: Using registry directory \./corpora/registry instead of \./other/registry in environment variable CORPUS_REGISTRY\nkorp-mysql-export.sh: Corpora not found in the CWB corpus registry \./corpora/registry: nosuch\n
+    stderr: ''
+    returncode: 0

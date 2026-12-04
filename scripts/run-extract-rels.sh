@@ -213,6 +213,7 @@ if [ "x$make_archive" = x ] || [ ! -e $output_dir/$rels_tar ]; then
 	--input-fields "$input_fields" \
 	--relation-map "$relation_map" \
 	$extract_rels_opts
+    check_subprocess_error "$?"
     verbose subproc_times
     # --sort --compress=gzip --temporary-files
     # Sorting and compressing files within vrt-extract-relations.py

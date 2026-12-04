@@ -62,30 +62,77 @@ list_corpora () {
     return $retval
 }
 
+# The source of the current CWB corpus registry directory: "env"
+# (inherited CORPUS_REGISTRY), "root" (derived from the corpus root
+# directory) or "option" (set with set_corpus_registry, typically from
+# a command-line option)
+_corpus_registry_source=
+if [ "x$CORPUS_REGISTRY" != x ]; then
+    _corpus_registry_source=env
+fi
+# The inherited CORPUS_ROOT: set_corpus_root keeps an inherited
+# CORPUS_REGISTRY if the corpus root is the same, as when a script
+# passes its corpus root to another (with -c)
+_corpus_root_inherited=$CORPUS_ROOT
+
+# _set_corpus_registry dir source
+#
+# Set the CWB corpus registry directory (CORPUS_REGISTRY, cwb_regdir)
+# to dir and its source to source.
+_set_corpus_registry () {
+    CORPUS_REGISTRY=$1
+    export CORPUS_REGISTRY
+    cwb_regdir=$CORPUS_REGISTRY
+    _corpus_registry_source=$2
+}
+
 # set_corpus_registry dir
 #
 # Set the CWB corpus registry directory (CORPUS_REGISTRY, cwb_regdir)
-# to dir.
+# to dir. A subsequent set_corpus_root does not change it.
 set_corpus_registry () {
-    CORPUS_REGISTRY=$1
-    export CORPUS_REGISTRY
-    corpus_registry_set=1
-    cwb_regdir=$CORPUS_REGISTRY
+    _set_corpus_registry "$1" option
 }
 
-# set_corpus_root dir
+# set_corpus_root [--keep-env-registry] dir
 #
 # Set the CWB corpus root directory (corpus_root) to dir and export it
-# as CORPUS_ROOT. Also set CORPUS_REGISTRY to dir/registry unless
-# already set externally (in which case set cwb_regdir to
-# $CORPUS_REGISTRY).
+# as CORPUS_ROOT. Also set CORPUS_REGISTRY (and cwb_regdir) to
+# dir/registry, unless set with set_corpus_registry. An inherited
+# CORPUS_REGISTRY is overridden with a warning if it differs from
+# dir/registry, unless dir is the inherited CORPUS_ROOT (typically
+# when a script calls another with its corpus root) or
+# --keep-env-registry is specified (used when initializing from the
+# environment variable CORPUS_ROOT or defaults); in those cases, it is
+# kept.
 set_corpus_root () {
+    local keep_env_registry msg
+    if [ "x$1" = "x--keep-env-registry" ]; then
+        keep_env_registry=1
+        shift
+    fi
     CORPUS_ROOT=$1
     export CORPUS_ROOT
     corpus_root=$1
-    if [ "x$CORPUS_REGISTRY" = x ] || [ "x$corpus_registry_set" != "x" ]; then
-	set_corpus_registry "$corpus_root/registry"
-    fi
+    case $_corpus_registry_source in
+        option )
+            ;;
+        env )
+            if [ "x$keep_env_registry" = x ] &&
+                   [ "$corpus_root" != "$_corpus_root_inherited" ]
+            then
+                if [ "$CORPUS_REGISTRY" != "$corpus_root/registry" ]; then
+                    msg="Using registry directory $corpus_root/registry"
+                    msg="$msg instead of $CORPUS_REGISTRY in environment"
+                    warn "$msg variable CORPUS_REGISTRY"
+                fi
+                _set_corpus_registry "$corpus_root/registry" root
+            fi
+            ;;
+        * )
+            _set_corpus_registry "$corpus_root/registry" root
+            ;;
+    esac
     cwb_regdir=$CORPUS_REGISTRY
 }
 
@@ -390,15 +437,16 @@ cwb_registry_add_structattr () {
 # cwb_index_posattr corpus attrname ...
 #
 # Index and compress encoded CWB positional attributes attrname in
-# corpus (without using cwb-make).
+# corpus (without using cwb-make). Return a non-zero exit code if a
+# CWB program fails.
 cwb_index_posattr () {
     local _corpus _attrname
     _corpus=$1
     shift
     for _attrname in $*; do
-	$cwb_bindir/cwb-makeall -M 2000 $_corpus $_attrname
-	$cwb_bindir/cwb-huffcode -P $_attrname $_corpus
-	$cwb_bindir/cwb-compress-rdx -P $_attrname $_corpus
+        $cwb_bindir/cwb-makeall -M 2000 $_corpus $_attrname || return
+        $cwb_bindir/cwb-huffcode -P $_attrname $_corpus || return
+        $cwb_bindir/cwb-compress-rdx -P $_attrname $_corpus || return
 	for ext in "" .rdx .rev; do
 	    rm "$corpus_root/data/$_corpus/$_attrname.corpus$ext"
 	done
@@ -1478,14 +1526,30 @@ corpus_exists () {
 
 # corpus_id_is_valid corpus
 #
-# Return true if corpus is a valid CWB corpus id: contains only ASCII
-# letters and digits, underscores and hyphens, and begins with an
-# ASCII letter or an underscore.
+# Return true if corpus is a valid CWB corpus id that can be used as a
+# registry file name: is non-empty, contains only lower-case ASCII
+# letters, digits, underscores and hyphens, and begins with a letter
+# or an underscore. (CWB corpus ids are case-insensitive, but the
+# registry file name must be in lower case.)
 corpus_id_is_valid () {
     local corpus
     corpus=$1
-    test "$corpus" = "${corpus#*[!a-zA-Z0-9_-]}" &&
-	test "$corpus" = "${corpus#[0-9-]}"
+    # The letters are listed explicitly, as a range a-z might also
+    # match other letters in some locales (in Bash before 5.0)
+    test "x$corpus" != x &&
+        test "$corpus" = "${corpus#*[!abcdefghijklmnopqrstuvwxyz0-9_-]}" &&
+        test "$corpus" = "${corpus#[0-9-]}"
+}
+
+# fill_corpid_template template corpus
+#
+# Output template (such as a directory or file name template) with
+# each placeholder {corpid} replaced with corpus.
+fill_corpid_template () {
+    local corpus
+    # Escape the characters special in the replacement of sed s
+    corpus=$(printf '%s\n' "$2" | sed -e 's/[&/\]/\\&/g')
+    printf '%s\n' "$1" | sed -e "s/{corpid}/$corpus/g"
 }
 
 # get_corpus_token_count corpus
@@ -1654,20 +1718,60 @@ get_attr_num () {
 # Initialize variables
 
 # Root directory, relative to which the corpus directory resides
-set_corpus_root ${CORPUS_ROOT:-$(find_existing_dir -d "" $default_corpus_roots)}
+set_corpus_root --keep-env-registry \
+    ${CORPUS_ROOT:-$(find_existing_dir -d "" $default_corpus_roots)}
 
-# The directory in which CWB binaries reside
+# _cwb_prog_dir_on_path prog
+#
+# Output the directory of prog on $PATH, or nothing if not found.
+_cwb_prog_dir_on_path () {
+    local path
+    path=$(command -v "$1") &&
+        safe_echo "${path%/*}"
+}
+
+# The directory in which CWB binaries reside: $CWB_BINDIR, or the
+# first directory in $default_cwb_bindirs containing
+# cwb-describe-corpus, or the directory of cwb-describe-corpus on
+# $PATH
 cwb_bindir=${CWB_BINDIR:-$(find_existing_dir -e cwb-describe-corpus $default_cwb_bindirs)}
+cwb_bindir=${cwb_bindir:-$(_cwb_prog_dir_on_path cwb-describe-corpus)}
 
-# The directory for CWB Perl utility scripts
+# The directory for CWB Perl utility scripts, found as cwb_bindir but
+# based on cwb-make
 cwb_perl_bindir=${CWB_PERL_BINDIR:-$(
                       find_existing_dir -e cwb-make $default_cwb_bindirs)}
+# Whether to search for the CWB Perl library (see below)
+_cwb_perl_search_libdir=1
+if [ "x$cwb_perl_bindir" = x ]; then
+    cwb_perl_bindir=$(_cwb_prog_dir_on_path cwb-make)
+    # The CWB Perl scripts on $PATH are probably installed so that
+    # Perl finds the library without PERL5LIB, so search for it only
+    # if Perl does not find it. This avoids searching (in vain) for
+    # example all of /usr or $HOME with the scripts in /usr/bin or
+    # $HOME/bin.
+    if perl -MCWB -e 1 2> /dev/null; then
+        _cwb_perl_search_libdir=
+    fi
+fi
 
 # Append CWB Perl library path to PERL5LIB so that the CWB Perl
 # scripts can be used even if the library is not on a standard path.
-# Assume that the library dir contains CWB.pm.
-cwb_perl_libdir=${CWB_PERL_LIBDIR:-$(
-                      find_dir_with_file CWB.pm ${cwb_perl_bindir%/bin})}
+# Assume that the library dir contains CWB.pm and is under the parent
+# of the CWB Perl binary directory. Do not search if the parent is /
+# (or empty) or /usr, which would take long; Perl should find a
+# library installed there without PERL5LIB.
+cwb_perl_libdir=$CWB_PERL_LIBDIR
+if [ "x$cwb_perl_libdir" = x ] && [ "x$_cwb_perl_search_libdir" != x ]; then
+    case ${cwb_perl_bindir%/bin} in
+        "" | / | /usr )
+            ;;
+        * )
+            cwb_perl_libdir=$(
+                find_dir_with_file CWB.pm "${cwb_perl_bindir%/bin}")
+            ;;
+    esac
+fi
 if [ "$cwb_perl_libdir" != "" ]; then
     if [ "$PERL5LIB" != "" ]; then
         PERL5LIB=$PERL5LIB:$cwb_perl_libdir
