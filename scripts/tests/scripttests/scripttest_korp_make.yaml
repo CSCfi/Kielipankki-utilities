@@ -1645,8 +1645,10 @@
       corpora/vrt/testcorp/testcorp_names.vrt.gz
     # vrt-add-name-attrs.sh indexes only nerbio, not nertag already
     # compressed by cwb-make, so cwb-huffcode and cwb-compress-rdx do
-    # not output "Index compression requires the REVCORP component"
-    stderr: ''
+    # not output "Index compression requires the REVCORP component";
+    # korp-make warns that the stage is deprecated
+    stderr: |
+      korp-make: Warning: Adding name attributes from positional attribute nertag is deprecated and will be removed; use vrt-finnish-nertag to add nertag2 and nertags2, from which korp-make adds ne structures
     file:describe.out: |
       p-ATT word
       p-ATT ref
@@ -1713,8 +1715,9 @@
     stdout: |
       Name attributes seem to exist already in corpus testcorp; regenerating them because --force was specified
       ok
+    # Deprecation warnings on both runs
     stderr:
-      regex: '^vrt-add-name-attrs\.sh: Warning: Name attributes already appear to exist in registry file [^\n]*/corpora/registry/testcorp\n$'
+      regex: '^(korp-make: Warning: Adding name attributes from positional attribute nertag is deprecated and will be removed; use vrt-finnish-nertag to add nertag2 and nertags2, from which korp-make adds ne structures\n){2}vrt-add-name-attrs\.sh: Warning: Name attributes already appear to exist in registry file [^\n]*/corpora/registry/testcorp\n$'
     returncode: 0
 
 - name: 'korp-make: --no-name-attrs with nertag (legacy)'
@@ -1753,7 +1756,7 @@
 - name: 'korp-make: nertag superseded by nertag2 and nertags2'
   input:
     # With both the legacy nertag and nertag2, ne structures are added
-    # only from nertag2 (and nertags2)
+    # only from nertag2 (and nertags2), without a deprecation warning
     cmdline: |
       korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
           --no-wordpicture testcorp in.vrt &&

@@ -9,9 +9,14 @@
 # - --add-structure-ids: Specify by structure type if existing values
 #   should be overwritten or not.
 # - Allow specifying structure id value format.
-# - Generate a VRT file containing all the added information: in
-#   particular, add the name attributes to the VRT before
-#   cwb-encoding.
+# - Remove the deprecated adding of name attributes from positional
+#   attribute nertag (add_name_attrs), which adds them only to the
+#   CWB data, not to the saved VRT files, and consider removing nertag
+#   from the default of --input-attributes.
+# - Evaluate how convert_timedata (korp-convert-timedata.sh) works,
+#   whether it is needed and what it should do: it adds (overwrites)
+#   time attributes only in the CWB data, but in practice, the input
+#   almost always already has the same values.
 # - Support different (or multiple) lemma attributes for generating
 #   lemmas without compound boundaries, lemgrams and word picture
 #   data.
@@ -397,7 +402,7 @@ no-name-attrs|no-name-attributes|skip-name-attrs|skip-name-attributes \
     positional attributes nertag2 and/or nertags2 (as output by
     vrt-finnish-nertag; with --augment-data, using the word forms and
     lemmas of the corpus); without them, add ne and nerbio from
-    nertag to the CWB data only. Attributes nertag, nertags and
+    nertag (deprecated) to the CWB data only. Attributes nertag, nertags and
     nerbio with NER tags in the format of nertag2 are renamed to
     nertag2, nertags2 and nerbio2 if none of the latter is present,
     also with this option.
@@ -470,6 +475,7 @@ vrt_scramble=$vrttoolsdir/vrt-scramble
 cwbdata_extract_info=$progdir/cwbdata-extract-info.sh
 vrt_extract_lemgrams=$progdir/vrt-extract-lemgrams.sh
 run_extract_rels=$progdir/run-extract-rels.sh
+# DEPRECATED: used only by the deprecated add_name_attrs
 vrt_add_name_attrs=$progdir/vrt-add-name-attrs.sh
 korp_make_corpus_package=$progdir/korp-make-corpus-package.sh
 korp_mysql_import=$progdir/korp-mysql-import.sh
@@ -2207,7 +2213,15 @@ test_skip_extract_wordpict_rels () {
     echo "already extracted"
 }
 
+# DEPRECATED: Adding name attributes from the positional attribute
+# nertag via a separate VRT file is superseded by add_ne_structs and
+# will be removed.
 add_name_attrs () {
+    local msg="Adding name attributes from positional attribute nertag"
+    msg="$msg is deprecated and will be removed; use vrt-finnish-nertag"
+    msg="$msg to add nertag2 and nertags2, from which korp-make adds ne"
+    msg="$msg structures"
+    warn "$msg"
     # --force regenerates the name attributes left incomplete by an
     # interrupted previous run (see test_skip_add_name_attrs)
     run_cmd $vrt_add_name_attrs --force $corpus @data @data
