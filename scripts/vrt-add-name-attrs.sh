@@ -3,6 +3,13 @@
 
 # Usage: vrt-add-name-attrs.sh [options] corpus_id base_vrt name_vrt
 
+# DEPRECATED: Adding name attributes from the positional attribute
+# nertag with this script is superseded by vrt-tools/vrt-add-ne, which
+# adds ne structures to VRT from nertag2 and nertags2 output by
+# vrt-finnish-nertag (as korp-make does). This script will be removed.
+# Besides korp-make, it is used by korp-add-parses.sh --name-attrs, an
+# obsolete precursor of korp-make.
+
 # Requires Bash because of using process substitution
 
 
@@ -37,6 +44,10 @@ Usage: $progname [options] corpus_id {base_vrt_file | @data}
                  {name_vrt_file | @data}
 
 Add name attributes as structural attributes ne and their data.
+
+DEPRECATED: Use vrt-add-ne (in vrt-tools) to add ne structures to VRT
+from nertag2 and nertags2 output by vrt-finnish-nertag, as korp-make
+does. This script will be removed.
 
 Filename @data: use existing CWB data.
 
