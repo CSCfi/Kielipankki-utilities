@@ -13,6 +13,13 @@ Please run "vrt-add-ne -h" for more information.
 #   nameword1 </tag> nameword2", now tagged as "<tag> <ne> nameword1
 #   </tag> nameword2 </ne>", and "nameword1 <tag> nameword2 </tag>",
 #   now tagged "<ne> nameword1 <tag> nameword2 </ne> </tag>"
+# - Possibly add an option (such as --check-maximal) to warn of
+#   tokens whose maximal NER tag differs from their NER tag at
+#   nesting level 0 in the multiple NER tags attribute, when the
+#   input has both. This would test the assumption that they are
+#   always the same. As an option, it would not slow down the
+#   default processing, which reads the multiple NER tags only
+#   within names.
 
 
 import re
@@ -45,6 +52,11 @@ _COMPOUND_BOUNDARY_RE = re.compile(r'(?<=\w)#(?=\w)')
 # number of invalid NER tags is reported at the end
 _MAX_INVALID_NERTAG_WARNINGS = 10
 
+# The default name of the maximal NER tag attribute (--nertag): unlike
+# a non-default name, it may be missing from the input (see
+# `set_attrnums`)
+_DEFAULT_NERTAG = b'nertag2'
+
 # A nested name: (depth, start, end, nertag_parts), where depth is the
 # nesting level (> 0), start and end are the indices of the first
 # token and the token following the last token of the nested name
@@ -58,6 +70,9 @@ class _Name:
 
     """A name with its lines, as collected from the input."""
 
+    # NER tag of the first token of the maximal name (with the suffix
+    # "-0" if taken from the multiple NER tags attribute), for warnings
+    nertag: bytes
     # Parts of the NER tag of the maximal name (see `split_nertag`)
     nertag_parts: dict[str, bytes]
     # Input lines within the name: tokens and intra-name meta lines
@@ -113,16 +128,27 @@ class VrtNeAdder(InputProcessor):
     # formatting (branch dev-vrt-tools-markdown-help):
     #
     # Input:
-    # - One attribute with the NER tag of the maximal name of each
-    #   token and, unless --maximal-only is specified, another with a
+    # - An attribute with the NER tag of the maximal name of each
+    #   token (optional; see below) and an attribute with a
     #   "|"-separated set of NER tags with a nesting level suffix "-N"
-    #   for nested names.
+    #   for nested names (not needed with --maximal-only if the input
+    #   has the maximal NER tag attribute).
     # - The maximal NER tags match the regular expression
-    #   `(Ena|Nu|Ti)mex[A-Z][a-z]+[A-Z][a-z]+-[BEF]`; `_` or an empty
-    #   value means no name.
-    # - In the set of nested NER tags, nesting level 0 (the maximal
-    #   name) is ignored. Nested names are recognized only within
-    #   maximal names.
+    #   `(Ena|Nu|Ti)mex[A-Z][a-z]+[A-Z][a-z]+-[BEF]` (followed by
+    #   `-0` if taken from the multiple NER tags attribute); `_` or an
+    #   empty value means no name.
+    # - If --nertag "" is specified, or if the input has no maximal
+    #   NER tag attribute and --nertag is the default, the maximal NER
+    #   tags are the tags with nesting level 0 in the set of NER tags.
+    #   If a token has more than one such tag, the first one is used,
+    #   with a warning.
+    # - This assumes that the level-0 tags of vrt-finnish-nertag --all
+    #   are the same as the tags of --max. They were for all of the
+    #   about 161 million names in the suomi24-2001-2023 corpus tagged
+    #   with FiNER, but this is not known to hold always.
+    # - For nested names, nesting level 0 (the maximal name) in the
+    #   set of NER tags is ignored. Nested names are recognized only
+    #   within maximal names.
     # - Attribute names are matched with or without a trailing slash.
     #
     # Output attributes:
@@ -148,16 +174,20 @@ class VrtNeAdder(InputProcessor):
     #
     # Errors and limitations:
     # - The tool exits with an error if a required positional
-    #   attribute is missing, if a token line has too few fields, or
-    #   if the positional-attributes comment is missing or a later one
-    #   differs from the first one.
+    #   attribute is missing (including a maximal NER tag attribute
+    #   specified with a non-default --nertag, and the multiple NER
+    #   tags attribute if maximal NER tags are taken from it or
+    #   --maximal-only is not specified), if a token line has too few
+    #   fields, or if the positional-attributes comment is missing or
+    #   a later one differs from the first one.
     # - Structures within a sentence may begin or end within a name,
     #   which results in crossing structures.
     DESCRIPTION = """
     Add <ne> structures for names to VRT input containing NER tags in
     positional attributes, as produced by vrt-finnish-nertag --max and
-    --all. Maximal names are enclosed in <ne> and nested names in
-    <neN> (N = 1, 2, ...) or in embedded <ne> (with
+    --all (--max is optional: without it, maximal names are taken from
+    the --all output). Maximal names are enclosed in <ne> and nested
+    names in <neN> (N = 1, 2, ...) or in embedded <ne> (with
     --recursive-nested). The structures have the attributes name (the
     word forms of the name, for Enamex with the last one replaced by
     its lemma), fulltype, ex, type, subtype, placename and
@@ -166,8 +196,10 @@ class VrtNeAdder(InputProcessor):
     EPILOG = """
     The tool warns of invalid NER tags (only the first 10, followed by
     their total count), of unmatched NER tags and NER start tags
-    within a name, and of names not ending within a sentence or
-    before the end of input; such names are output without <ne>.
+    within a name, of tokens with multiple NER tags at nesting level 0
+    (if maximal NER tags are taken from them), and of names not ending
+    within a sentence or before the end of input; such names are
+    output without <ne>.
     """
     ARGSPECS = [
         ('--word = attr:encode_utf8 "word"',
@@ -177,11 +209,15 @@ class VrtNeAdder(InputProcessor):
             if the input does not contain attr, use word forms in the
             place of lemmas with a warning; specify "" to use word
             forms without a warning'''),
-        ('--nertag = attr:encode_utf8 "nertag2"',
-         '''positional attribute name for maximal NER tag is attr'''),
+        (f'--nertag = attr:encode_utf8 "{_DEFAULT_NERTAG.decode()}"',
+         f'''positional attribute name for maximal NER tag is attr
+            (default: "{_DEFAULT_NERTAG.decode()}"); if attr is "", or
+            if it is the default and the input does not contain it,
+            take maximal NER tags from those with nesting level 0 in
+            the multiple NER tags attribute'''),
         ('--multi-nertag = attr:encode_utf8 "nertags2"',
-         '''positional attribute name for multiple (nested, non-maximal) NER
-            tags is attr'''),
+         '''positional attribute name for multiple (nested) NER tags is
+            attr'''),
         ('--maximal-only',
          '''enclose only maximal names, no nested ones'''),
         ('--recursive-nested',
@@ -220,6 +256,9 @@ class VrtNeAdder(InputProcessor):
         posattrs: list[bytes] | None = None
         # The number of positional attributes
         num_attrs = 0
+        # Whether to take maximal NER tags from those with nesting
+        # level 0 in the multiple NER tags attribute
+        maximal_from_multi = False
         # The number of invalid NER tags
         invalid_nertag_count = 0
         # Values of the kind group of a NER tag (see _NERTAG_RE):
@@ -288,6 +327,13 @@ class VrtNeAdder(InputProcessor):
                 nertags = token[attrnum_nertags].strip(b'|').split(b'|')
                 for nertag in nertags:
                     if not nertag:
+                        continue
+                    # Level-0 tags would be ignored below anyway. If
+                    # they are the maximal NER tags, the main loop has
+                    # validated the first one of the token (and warned
+                    # of any further ones), so skip them here to avoid
+                    # duplicate warnings.
+                    if maximal_from_multi and nertag.endswith(b'-0'):
                         continue
                     nertag_parts = split_nertag(nertag)
                     if not nertag_parts or not nertag_parts['depth']:
@@ -537,26 +583,51 @@ class VrtNeAdder(InputProcessor):
         def set_attrnums(line):
             """Set positional attribute information from comment `line`.
 
-            Set `posattrs`, `num_attrs` and the `attrnum_*` variables
-            from positional-attributes comment `line`. Exit with an
-            error if a required attribute is missing. If the lemma
-            attribute is missing, use word forms in its place, with a
-            warning unless `args.lemma` is empty.
+            Set `posattrs`, `num_attrs`, `maximal_from_multi` and the
+            `attrnum_*` variables from positional-attributes comment
+            `line`.
+
+            If `args.nertag` is empty, or if it is the default and the
+            maximal NER tag attribute is missing, take maximal NER tags
+            from the multiple NER tags attribute. A non-default
+            `args.nertag` missing from the input is an error, so that
+            a misspelled name does not silently change the source of
+            maximal NER tags.
+
+            Exit with an error if a required attribute is missing,
+            naming both NER tag attributes if neither the default
+            maximal NER tag attribute nor the multiple NER tags
+            attribute is present. If the lemma attribute is missing,
+            use word forms in its place, with a warning unless
+            `args.lemma` is empty.
             """
             nonlocal attrnum_nertag, attrnum_nertags
             nonlocal attrnum_word, attrnum_lemma, num_attrs, posattrs
+            nonlocal maximal_from_multi
             posattrs = nl.parsenameline(line)
             num_attrs = len(posattrs)
             # Match attribute names without a trailing slash
             attrs = [attr.rstrip(b'/') for attr in posattrs]
-            attrnames_check = [args.nertag, args.word]
-            if not args.maximal_only:
+            maximal_from_multi = (not args.nertag
+                                  or (args.nertag == _DEFAULT_NERTAG
+                                      and args.nertag not in attrs))
+            if (maximal_from_multi and args.nertag
+                    and args.multi_nertag not in attrs):
+                self.error_exit('Neither positional attribute \''
+                                + args.nertag.decode('utf-8') + '\' nor \''
+                                + args.multi_nertag.decode('utf-8')
+                                + '\' in input')
+            use_multi = maximal_from_multi or not args.maximal_only
+            attrnames_check = ([args.word] if maximal_from_multi
+                               else [args.nertag, args.word])
+            if use_multi:
                 attrnames_check.append(args.multi_nertag)
             for attrname in attrnames_check:
                 if attrname not in attrs:
                     self.error_exit('No positional attribute \''
                                     + attrname.decode('utf-8') + '\' in input')
-            attrnum_nertag = attrs.index(args.nertag)
+            if not maximal_from_multi:
+                attrnum_nertag = attrs.index(args.nertag)
             attrnum_word = attrs.index(args.word)
             if args.lemma in attrs:
                 attrnum_lemma = attrs.index(args.lemma)
@@ -566,10 +637,42 @@ class VrtNeAdder(InputProcessor):
                               + args.lemma.decode('utf-8') + '\' in input;'
                               ' using word forms in the place of lemmas')
                 attrnum_lemma = attrnum_word
-            if not args.maximal_only:
+            if use_multi:
                 attrnum_nertags = attrs.index(args.multi_nertag)
 
-        def begin_name(nertag_parts: dict[str, bytes]) -> _Name:
+        def get_maximal_nertag_from_multi(attrs: list[bytes],
+                                          linenum: int) -> bytes:
+            """Return the maximal NER tag of a token from multiple NER tags.
+
+            Warn if the token has more than one NER tag with nesting
+            level suffix "-0" in the multiple NER tags attribute.
+
+            Args:
+                attrs: The positional attributes of the token.
+                linenum: The zero-based input line number of the token.
+
+            Returns:
+                The first NER tag with nesting level suffix "-0", or
+                an empty value if there is none.
+            """
+            nertags = attrs[attrnum_nertags]
+            # Fast path for tokens without a maximal NER tag
+            if b'-0' not in nertags:
+                return b''
+            maximal_nertags = [nertag for nertag in nertags.split(b'|')
+                               if nertag.endswith(b'-0')]
+            if not maximal_nertags:
+                return b''
+            if len(maximal_nertags) > 1:
+                # TODO: Limit the number of these warnings, for example
+                # with the planned shared --warnings option of
+                # vrtargsoolib
+                warn('Multiple NER tags at level 0; using the first one',
+                     nertags, linenum)
+            return maximal_nertags[0]
+
+        def begin_name(nertag: bytes,
+                       nertag_parts: dict[str, bytes]) -> _Name:
             """Begin a new multi-word name.
 
             Set the boundary structure of the name to the innermost
@@ -577,12 +680,13 @@ class VrtNeAdder(InputProcessor):
             innermost open structure.
 
             Args:
+                nertag: The NER tag of the name.
                 nertag_parts: The parts of the NER tag of the name.
 
             Returns:
                 The new name, with no lines yet.
             """
-            return _Name(nertag_parts,
+            return _Name(nertag, nertag_parts,
                          boundary_depth=(sentence_depths[-1] if sentence_depths
                                          else struct_depth))
 
@@ -608,7 +712,7 @@ class VrtNeAdder(InputProcessor):
                         # boundary is another structure, but that
                         # happens only if tokens are not in sentences.
                         warn('NER start tag without end tag within sentence',
-                             name.tokens[0][attrnum_nertag],
+                             name.nertag,
                              name.token_linenums[0])
                         ouf.writelines(name.lines)
                         name = None
@@ -652,14 +756,19 @@ class VrtNeAdder(InputProcessor):
                         f'Token line has {len(attrs)} fields, {num_attrs}'
                         ' expected',
                         filename=inf.name, linenr=linenum + 1)
-                nertag = attrs[attrnum_nertag]
+                nertag = (get_maximal_nertag_from_multi(attrs, linenum)
+                          if maximal_from_multi else attrs[attrnum_nertag])
                 nertag_parts: dict[str, bytes] | None = None
                 # "_" (as output by vrt-finnish-nertag --max) and an
                 # empty value mean no name
                 if nertag and nertag != b'_':
                     nertag_parts = split_nertag(nertag)
-                    # A maximal NER tag may not have a depth suffix
-                    if not nertag_parts or nertag_parts['depth']:
+                    # A maximal NER tag may have a depth suffix (always
+                    # "-0") only if taken from the multiple NER tags
+                    # attribute
+                    if (not nertag_parts
+                            or (nertag_parts['depth']
+                                and not maximal_from_multi)):
                         nertag_parts = None
                         warn_invalid_nertag('Invalid NER tag', nertag, linenum)
                 if name:
@@ -673,9 +782,7 @@ class VrtNeAdder(InputProcessor):
                             name = None
                         else:
                             warn('NER end tag does not match start tag '
-                                 + name.nertag_parts['fulltype']
-                                 .decode('utf-8')
-                                 + '-B',
+                                 + name.nertag.decode('utf-8'),
                                  nertag, linenum)
                     elif nertag_parts:
                         warn('NER start tag within name', nertag, linenum)
@@ -685,10 +792,11 @@ class VrtNeAdder(InputProcessor):
                 elif nertag_parts['kind'] == NERTAG_FULL:
                     # Single-word name
                     ouf.writelines(add_ne_tags(
-                        _Name(nertag_parts, [line], [attrs], [0], [linenum])))
+                        _Name(nertag, nertag_parts, [line], [attrs], [0],
+                              [linenum])))
                 elif nertag_parts['kind'] == NERTAG_BEGIN:
                     # Begin a multi-word name
-                    name = begin_name(nertag_parts)
+                    name = begin_name(nertag, nertag_parts)
                     name.add_token(line, attrs, linenum)
                 else:
                     # nertag_parts['kind'] == NERTAG_END
@@ -700,7 +808,8 @@ class VrtNeAdder(InputProcessor):
             # structures)
             self.warn('End of input in the middle of a name: '
                       + name.nertag_parts['fulltype'].decode('utf-8')
-                      + '-E expected',
+                      + ('-E-0' if maximal_from_multi else '-E')
+                      + ' expected',
                       filename=inf.name, linenr=name.token_linenums[0] + 1)
             ouf.writelines(name.lines)
         if invalid_nertag_count > _MAX_INVALID_NERTAG_WARNINGS:
