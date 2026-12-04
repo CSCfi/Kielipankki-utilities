@@ -16,13 +16,11 @@ For licensed data the content of the corpus.conf could be:
 The licence-type can be either ACA or RES. The libr-id is usually the URN of the META-SHARE article for the corpus.
 
 
-NOTE: Please keep in mind that the script that korp-make calls for adding ne structures and their attributes doesn’t yet recognize the new format of NER tags! Thus, if you wish to run korp-make now and add the ne structures only later, you should give korp-make the option `--no-name-attributes` or specify `no-name-attributes = 1` 
-in the korp-make configuration file. The Korp corpus configuration will also have to be adjusted for the new NER attributes.
+For NER-tagged data, korp-make adds named-entity structures `ne` (maximal names) and `ne1`, `ne2`, … (nested names) with their attributes, based on the positional attributes `nertag2` and/or `nertags2/` (nested names only from the latter) output by **vrt-finnish-nertag** (see [docs: NER-tagging](howto_nertagging.md)). The structures are added to the VRT data before encoding it, so the VRT files in the corpus package also contain them. If you do not wish to add them, give korp-make the option `--no-name-attributes` or specify `no-name-attributes = 1` in the korp-make configuration file. The Korp corpus configuration will also have to be adjusted for the NER attributes.
 
-For nertagged data the content of the corpus.conf could be:
+If the positional attributes are named `nertag`, `nertags/` and `nerbio` (as instructed in older versions of [docs: NER-tagging](howto_nertagging.md)) but contain NER tags in the format output by **vrt-finnish-nertag**, korp-make renames them to `nertag2`, `nertags2/` and `nerbio2` and warns about it.
 
-    script-dir = $HOME/'corpusname'/scripts/
-	no-name-attributes = 1
+NOTE: Adding name attributes from the older positional attribute `nertag` (separately from the VRT data) is deprecated and will be removed: korp-make warns if it does that.
 
 
 The input to korp-make is a zip file containing the parsed (sometimes also NER-tagged) and validated VRT data with correctly named and ordered positional attributes.

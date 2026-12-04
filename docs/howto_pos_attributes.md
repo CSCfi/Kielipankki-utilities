@@ -33,7 +33,7 @@ Finally, the first line of the result file should show the correct order of attr
 ### Finnish NER-tagged data
 For Finnish **NERtagged** data the names and order of positional attributes would be:
 
-	<!-- #vrt positional-attributes: word ref lemma pos msd dephead deprel nerbio nertags/ nertag wid spaces -->
+	<!-- #vrt positional-attributes: word ref lemma pos msd dephead deprel nerbio2 nertags2/ nertag2 wid spaces -->
 
 
 ## Swedish language data
