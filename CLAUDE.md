@@ -16,8 +16,8 @@ repository is public: never commit corpus data, passwords or keys.
   in `libvrt/`, one module per tool in `libvrt/tools/`. Older modules
   (`vrtargslib.py`, `vrtnamelib.py`, `vrtargsoolib.py`) are still in use.
 - `scripttestlib/`: pytest library for testing command-line scripts (not the
-  PyPI `scripttest`). Shared with `vrt-tools` and `rel-tools` via symlinked
-  `conftest.py` and `test_scripts.py`.
+  PyPI `scripttest`). Shared with `vrt-tools` and `scripts` via symlinked
+  `conftest.py` and `test_scripts.py` in their `tests/`.
 - `corp/`: per-corpus scripts, data and docs. The Makefiles there
   (`corp-common.mk`, `corp/Makefile`) are obsolete; ignore them.
 - `docs/`: corpus publishing how-tos (workflow docs, not code conventions).
@@ -29,14 +29,18 @@ repository is public: never commit corpus data, passwords or keys.
 
 No Makefile or CI; run pytest manually:
 
-- `cd vrt-tools && pytest tests/`
-- `pytest -k test_scripts` (all scripttestlib tests); `pytest -k <script-name>`
-  (one script)
+- `cd vrt-tools && pytest tests/`; `cd scripts && pytest tests/` (`korp-make`
+  tests; skipped without CWB). Run each collection in its own pytest session:
+  their `tests` packages clash (see `scripttestlib/README.md`).
+- In a collection: `pytest -k test_scripts` (its scripttestlib tests);
+  `pytest -k <script-name>` (one script)
 - `pytest tests/libvrt/test_x.py::Class::test`
 
 For new script tests prefer scripttestlib (`scripttest_*.yaml` or `.py`; cases
 have `input.cmdline`, `input.stdin`, `output.stdout/stderr/returncode`).
 `scripttestlib/make-scripttest -- cmd args < input` generates a scaffold.
+Test shlib functions with `scripts/tests/shlib-call FUNC ARGS` (or `--eval
+CODE`) in `scripts/tests/scripttests/scripttest_shlib_<module>.yaml`.
 `rel-tools/check/` uses `libtest.sh`.
 
 ## Code style
