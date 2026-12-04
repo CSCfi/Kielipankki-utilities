@@ -883,8 +883,6 @@
     file:corpora/vrt/testcorp/testcorp.vrt: null
 
 
-# Legacy name attributes from NER tags in nertag
-
 - name: 'korp-make: No tokens in the input'
   input:
     # The VRT file is removed, so that a rerun would not reuse it
@@ -1170,6 +1168,463 @@
     stdout: "1\n"
     stderr: ''
 
+# Named-entity structures from NER tags in nertag2 and nertags2
+
+- defs:
+    # NER tags as output by vrt-finnish-nertag: maximal names in
+    # nertag2, nested names in nertags2
+    - &vrt-nertag2 |
+      <!-- #vrt positional-attributes: word ref lemma pos msd dephead deprel nertag2 nertags2/ -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <paragraph>
+      <sentence>
+      Matti	1	Matti	N	NUM_Sg|CASE_Nom	2	nsubj	EnamexPrsHum-F	|EnamexPrsHum-F-0|
+      kävi	2	käydä	V	PRS_Sg3|VOICE_Act|TENSE_Prt|MOOD_Ind	0	ROOT	_	|
+      Aaltosen	3	Aaltonen	N	NUM_Sg|CASE_Gen	4	attr	EnamexOrgClt-B	|EnamexOrgClt-B-0|EnamexPrsHum-F-1|
+      taidemuseossa	4	taide|museo	N	NUM_Sg|CASE_Ine	2	nommod	EnamexOrgClt-E	|EnamexOrgClt-E-0|
+      .	5	.	Punct	_	2	punct	_	|
+      </sentence>
+      </paragraph>
+      </text>
+
+    # Output VRT for *vrt-nertag2: the name of the ne for "Aaltosen
+    # taidemuseossa" uses the lemma without compound boundaries
+    - &vrt-nertag2-out |
+      <!-- #vrt positional-attributes: word ref lemma lemmacomp pos msd dephead deprel nertag2 nertags2/ lex/ -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959" id="t-4c63e3b3-d434cbb3">
+      <paragraph id="p-4c63e3b3-d434cbb3-cf92953b">
+      <sentence id="s-4c63e3b3-d434cbb3-f0f06f54">
+      <ne name="Matti" fulltype="EnamexPrsHum" ex="ENAMEX" type="PRS" subtype="HUM" placename="" placename_source="">
+      Matti	1	Matti	Matti	N	NUM_Sg|CASE_Nom	2	nsubj	EnamexPrsHum-F	|EnamexPrsHum-F-0|	|Matti..nn.1|
+      </ne>
+      kävi	2	käydä	käydä	V	PRS_Sg3|VOICE_Act|TENSE_Prt|MOOD_Ind	0	ROOT	_	|	|käydä..vb.1|
+      <ne name="Aaltosen taidemuseo" fulltype="EnamexOrgClt" ex="ENAMEX" type="ORG" subtype="CLT" placename="" placename_source="">
+      <ne1 name="Aaltonen" fulltype="EnamexPrsHum" ex="ENAMEX" type="PRS" subtype="HUM" placename="" placename_source="">
+      Aaltosen	3	Aaltonen	Aaltonen	N	NUM_Sg|CASE_Gen	4	attr	EnamexOrgClt-B	|EnamexOrgClt-B-0|EnamexPrsHum-F-1|	|Aaltonen..nn.1|
+      </ne1>
+      taidemuseossa	4	taidemuseo	taide|museo	N	NUM_Sg|CASE_Ine	2	nommod	EnamexOrgClt-E	|EnamexOrgClt-E-0|	|taidemuseo..nn.1|
+      </ne>
+      .	5	.	.	Punct	_	2	punct	_	|	|...xx.1|
+      </sentence>
+      </paragraph>
+      </text>
+
+    # Attributes of the corpus built from *vrt-nertag2 with names
+    - &attrs-ne |
+      s-ATT ne
+      s-ATT ne_name
+      s-ATT ne_fulltype
+      s-ATT ne_ex
+      s-ATT ne_type
+      s-ATT ne_subtype
+      s-ATT ne_placename
+      s-ATT ne_placename_source
+      s-ATT ne1
+      s-ATT ne1_name
+      s-ATT ne1_fulltype
+      s-ATT ne1_ex
+      s-ATT ne1_type
+      s-ATT ne1_subtype
+      s-ATT ne1_placename
+      s-ATT ne1_placename_source
+
+    # Three sentences with names, only the attributes needed for names
+    - &vrt-ne-sentences |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <paragraph>
+      <sentence>
+      Matti	Matti	EnamexPrsHum-F	|EnamexPrsHum-F-0|
+      asuu	asua	_	|
+      </sentence>
+      <sentence>
+      Liisa	Liisa	EnamexPrsHum-F	|EnamexPrsHum-F-0|
+      lähti	lähteä	_	|
+      Ouluun	Oulu	EnamexLocPpl-F	|EnamexLocPpl-F-0|
+      </sentence>
+      <sentence>
+      Aaltosen	Aaltonen	EnamexOrgClt-B	|EnamexOrgClt-B-0|EnamexPrsHum-F-1|
+      museo	museo	EnamexOrgClt-E	|EnamexOrgClt-E-0|
+      </sentence>
+      </paragraph>
+      </text>
+
+- name: 'korp-make: ne structures from nertag2 and nertags2'
+  input:
+    # Word picture relations are extracted from the VRT with the ne
+    # structures; the legacy name attribute stage is skipped
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/^s-ATT ne/ {print $1, $2}' > describe.out &&
+      cwb-decode -r corpora/registry -C testcorp -P word \
+          -S ne:0+name+fulltype+ex+type+subtype+placename+placename_source \
+          -S ne1:0+name+fulltype |
+          vrt-convert-chars --decode > decode.out &&
+      grep -E '^(add_ne_structs|extract_wordpict_rels|add_name_attrs):' \
+          corpora/vrt/testcorp/testcorp.stages
+    file:in.vrt: *vrt-nertag2
+  output:
+    stdout: |
+      add_ne_structs: done
+      extract_wordpict_rels: done
+      add_name_attrs: superseded by ne structures from nertag2, nertags2
+    file:corpora/vrt/testcorp/testcorp.vrt: *vrt-nertag2-out
+    file:corpora/vrt/testcorp/testcorp-complete.vrt: *vrt-nertag2-out
+    file:corpora/vrt/testcorp/testcorp_names.vrt.gz: null
+    file:describe.out: *attrs-ne
+    file:decode.out: |
+      <ne name="Matti" fulltype="EnamexPrsHum" ex="ENAMEX" type="PRS" subtype="HUM" placename="" placename_source="">
+      Matti
+      </ne>
+      kävi
+      <ne name="Aaltosen taidemuseo" fulltype="EnamexOrgClt" ex="ENAMEX" type="ORG" subtype="CLT" placename="" placename_source="">
+      <ne1 name="Aaltonen" fulltype="EnamexPrsHum">
+      Aaltosen
+      </ne1>
+      taidemuseossa
+      </ne>
+      .
+
+- name: 'korp-make: ne structures from nertag2 only'
+  input:
+    # Without nertags2, only maximal names are added
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/^s-ATT ne/ {print $1, $2}'
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma nertag2 -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      Aaltosen	Aaltonen	EnamexOrgClt-B
+      museo	museo	EnamexOrgClt-E
+      </sentence>
+      </text>
+  output:
+    stdout: |
+      s-ATT ne
+      s-ATT ne_name
+      s-ATT ne_fulltype
+      s-ATT ne_ex
+      s-ATT ne_type
+      s-ATT ne_subtype
+      s-ATT ne_placename
+      s-ATT ne_placename_source
+    file:corpora/vrt/testcorp/testcorp.vrt: |
+      <!-- #vrt positional-attributes: word lemma lemmacomp nertag2 -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959" id="t-4c63e3b3-31ad988d">
+      <sentence id="s-4c63e3b3-31ad988d-96f6dca1">
+      <ne name="Aaltosen museo" fulltype="EnamexOrgClt" ex="ENAMEX" type="ORG" subtype="CLT" placename="" placename_source="">
+      Aaltosen	Aaltonen	Aaltonen	EnamexOrgClt-B
+      museo	museo	museo	EnamexOrgClt-E
+      </ne>
+      </sentence>
+      </text>
+
+- name: 'korp-make: ne structures from nertags2 only'
+  input:
+    # Without nertag2, maximal names are those at nesting level 0 in
+    # nertags2
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/^s-ATT ne/ {print $1, $2}' > describe.out
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma nertags2/ -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      Aaltosen	Aaltonen	|EnamexOrgClt-B-0|EnamexPrsHum-F-1|
+      museo	museo	|EnamexOrgClt-E-0|
+      </sentence>
+      </text>
+  output:
+    file:describe.out: *attrs-ne
+    file:corpora/vrt/testcorp/testcorp.vrt: |
+      <!-- #vrt positional-attributes: word lemma lemmacomp nertags2/ -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959" id="t-4c63e3b3-31ad988d">
+      <sentence id="s-4c63e3b3-31ad988d-96f6dca1">
+      <ne name="Aaltosen museo" fulltype="EnamexOrgClt" ex="ENAMEX" type="ORG" subtype="CLT" placename="" placename_source="">
+      <ne1 name="Aaltonen" fulltype="EnamexPrsHum" ex="ENAMEX" type="PRS" subtype="HUM" placename="" placename_source="">
+      Aaltosen	Aaltonen	Aaltonen	|EnamexOrgClt-B-0|EnamexPrsHum-F-1|
+      </ne1>
+      museo	museo	museo	|EnamexOrgClt-E-0|
+      </ne>
+      </sentence>
+      </text>
+
+- name: 'korp-make: --no-name-attrs with nertag2 and nertags2'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-name-attrs testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/^s-ATT ne/ {print $1, $2}' &&
+      ! grep -q '^<ne' corpora/vrt/testcorp/testcorp.vrt \
+          corpora/vrt/testcorp/testcorp-complete.vrt &&
+      grep -E '^(add_ne_structs|add_name_attrs):' \
+          corpora/vrt/testcorp/testcorp.stages
+    file:in.vrt: *vrt-nertag2
+  output:
+    stdout: |
+      add_ne_structs: requested not to add
+      add_name_attrs: requested not to add
+
+- name: 'korp-make: --scramble sentence with ne structures'
+  input:
+    # The ne structures move with their sentences
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --scramble sentence testcorp in.vrt &&
+      cut -f1 corpora/vrt/testcorp/testcorp.vrt |
+          sed -e 's/^\(<[a-z0-9]*\) .*/\1>/'
+    file:in.vrt: *vrt-ne-sentences
+  output:
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma lemmacomp nertag2 nertags2/ -->
+      <text>
+      <paragraph>
+      <sentence>
+      <ne>
+      Liisa
+      </ne>
+      lähti
+      <ne>
+      Ouluun
+      </ne>
+      </sentence>
+      <sentence>
+      <ne>
+      <ne1>
+      Aaltosen
+      </ne1>
+      museo
+      </ne>
+      </sentence>
+      <sentence>
+      <ne>
+      Matti
+      </ne>
+      asuu
+      </sentence>
+      </paragraph>
+      </text>
+
+- name: 'korp-make: ne structures already in the input'
+  input:
+    # The ne structures added by vrt-add-ne are not added again
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      vrt-add-ne < in.vrt > in-ne.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in-ne.vrt &&
+      grep -c '^<ne' corpora/vrt/testcorp/testcorp.vrt &&
+      grep '^add_ne_structs:' corpora/vrt/testcorp/testcorp.stages
+    file:in.vrt: *vrt-ne-sentences
+  output:
+    stdout: |
+      5
+      add_ne_structs: already present in input
+
+- name: 'korp-make: Augmenting with nertag2 and nertags2'
+  input:
+    # The augmenting input has only the NER tags, so the names use the
+    # word forms and the lemmas without compound boundaries of the
+    # corpus, which remain unchanged
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --augment-data testcorp aug.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/^p-ATT/ {print $1, $2}' > posattrs.out &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/^s-ATT ne/ {print $1, $2}' > describe.out &&
+      cwb-decode -r corpora/registry -C testcorp -P word -P lemma \
+          -S ne:0+name+type -S ne1:0+name+type |
+          vrt-convert-chars --decode
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      Aaltosen	Aaltonen
+      taidemuseossa	taide|museo
+      </sentence>
+      </text>
+    file:aug.vrt: |
+      <!-- #vrt positional-attributes: nertag2 nertags2/ -->
+      <text>
+      <sentence>
+      EnamexOrgClt-B	|EnamexOrgClt-B-0|EnamexPrsHum-F-1|
+      EnamexOrgClt-E	|EnamexOrgClt-E-0|
+      </sentence>
+      </text>
+  output:
+    stdout: |
+      <ne name="Aaltosen taidemuseo" type="ORG">
+      <ne1 name="Aaltonen" type="PRS">
+      Aaltosen	Aaltonen
+      </ne1>
+      taidemuseossa	taidemuseo
+      </ne>
+    file:posattrs.out: |
+      p-ATT word
+      p-ATT lemma
+      p-ATT lemmacomp
+      p-ATT nertag2
+      p-ATT nertags2
+    file:describe.out: *attrs-ne
+
+- name: 'korp-make: Augmenting with fewer nesting levels of names'
+  input:
+    # The existing ne1 is not replaced, so korp-make warns about it
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --augment-data testcorp aug.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/^s-ATT ne[0-9]* / {print $2}'
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma nertags2/ -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      Aaltosen	Aaltonen	|EnamexOrgClt-B-0|EnamexPrsHum-F-1|
+      museo	museo	|EnamexOrgClt-E-0|
+      </sentence>
+      </text>
+    file:aug.vrt: |
+      <!-- #vrt positional-attributes: nertag2 -->
+      <text>
+      <sentence>
+      EnamexPrsHum-F
+      _
+      </sentence>
+      </text>
+  output:
+    stdout: |
+      ne
+      ne1
+    stderr: |
+      korp-make: Warning: Corpus testcorp has named-entity attributes not replaced by the new ne structures and no longer matching them: ne1
+
+- name: 'korp-make: ne structures without word'
+  input:
+    # The stages using lemma are disabled, as they would fail first
+    # because they also need word
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-word-attribute --no-lemmas-without-boundaries \
+          --no-lemgrams --no-wordpicture testcorp in.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: lemma nertag2 -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      Aaltonen	EnamexPrsHum-F
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Positional attribute word, needed for adding named-entity structures, not present; include word (and lemma) in the input or use --no-name-attrs
+
+- name: 'korp-make: No dates from ne structures'
+  input:
+    # Without dates in the text and without structure ids,
+    # vrt-extract-timespans would take a year from the name of an ne
+    # structure, if it were added before datefrom and dateto
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --add-structure-ids= testcorp in.vrt &&
+      grep '^<ne' corpora/vrt/testcorp/testcorp.vrt
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ -->
+      <text title="Kisat">
+      <sentence>
+      Euro	Euro	EnamexEvtXxx-B	|EnamexEvtXxx-B-0|
+      2020	2020	EnamexEvtXxx-E	|EnamexEvtXxx-E-0|
+      alkoi	alkaa	_	|
+      </sentence>
+      </text>
+  output:
+    stdout: |
+      <ne name="Euro 2020" fulltype="EnamexEvtXxx" ex="ENAMEX" type="EVT" subtype="XXX" placename="" placename_source="">
+    # The corpus has no dates
+    stderr:
+      regex: '\A(cwbdata-extract-info\.sh: Warning: No dates found .*\n)*\Z'
+
+- name: 'korp-make: NER tags of the format of nertag2 in nertag'
+  input:
+    # Named as instructed in older versions of the NER tagging how-to:
+    # nertag, nertags and nerbio are renamed to nertag2, nertags2 and
+    # nerbio2, and the ne structures are added from them
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      grep -E '^<(!--|ne)' corpora/vrt/testcorp/testcorp.vrt &&
+      grep -E '^(add_ne_structs|add_name_attrs):' \
+          corpora/vrt/testcorp/testcorp.stages
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma nerbio nertags/ nertag -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      Aaltosen	Aaltonen	B-ORG	|EnamexOrgClt-B-0|EnamexPrsHum-F-1|	EnamexOrgClt-B
+      museo	museo	I-ORG	|EnamexOrgClt-E-0|	EnamexOrgClt-E
+      </sentence>
+      </text>
+  output:
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma lemmacomp nerbio2 nertags2/ nertag2 -->
+      <ne name="Aaltosen museo" fulltype="EnamexOrgClt" ex="ENAMEX" type="ORG" subtype="CLT" placename="" placename_source="">
+      <ne1 name="Aaltonen" fulltype="EnamexPrsHum" ex="ENAMEX" type="PRS" subtype="HUM" placename="" placename_source="">
+      add_ne_structs: done
+      add_name_attrs: superseded by ne structures from nertag2, nertags2
+    stderr: |
+      korp-make: Warning: Positional attribute nertag contains NER tags in the format of nertag2: renaming positional attributes nertag, nertags and nerbio (if present) to nertag2, nertags2 and nerbio2
+
+- name: 'korp-make: NER tags of the format of nertag2 in nertag, no word'
+  input:
+    # Without a positional-attributes comment and with word implicit in
+    # --input-attributes, the format is checked in the right field;
+    # nerbio is omitted with its old name
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --input-attributes "lemma nerbio nertag" \
+          --omit-attributes nerbio testcorp in.vrt &&
+      grep -E '^<(!--|ne)' corpora/vrt/testcorp/testcorp.vrt
+    file:in.vrt: |
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      Aaltosen	Aaltonen	B-ORG	EnamexOrgClt-B
+      museo	museo	I-ORG	EnamexOrgClt-E
+      </sentence>
+      </text>
+  output:
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma lemmacomp nertag2 -->
+      <ne name="Aaltosen museo" fulltype="EnamexOrgClt" ex="ENAMEX" type="ORG" subtype="CLT" placename="" placename_source="">
+    stderr: |
+      korp-make: Warning: Positional attribute nertag contains NER tags in the format of nertag2: renaming positional attributes nertag, nertags and nerbio (if present) to nertag2, nertags2 and nerbio2
+
+- name: 'korp-make: NER tags omitted with --omit-attributes'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --omit-attributes "nertag2 nertags2/" \
+          testcorp in.vrt &&
+      grep '^add_ne_structs:' corpora/vrt/testcorp/testcorp.stages
+    file:in.vrt: *vrt-nertag2
+  output:
+    stdout: |
+      add_ne_structs: NER tags omitted with --omit-attributes: nertag2 nertags2
+
+# Legacy name attributes from NER tags in nertag
+
 - name: 'korp-make: Name attributes from nertag (legacy)'
   input:
     cmdline: |
@@ -1293,4 +1748,31 @@
       s-ATT paragraph_id
       s-ATT sentence
       s-ATT sentence_id
+    file:corpora/vrt/testcorp/testcorp_names.vrt.gz: null
+
+- name: 'korp-make: nertag superseded by nertag2 and nertags2'
+  input:
+    # With both the legacy nertag and nertag2, ne structures are added
+    # only from nertag2 (and nertags2)
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      cwb-describe-corpus -r corpora/registry -s testcorp |
+          awk '/^s-ATT ne|^p-ATT nerbio/ {print $1, $2}' > describe.out &&
+      grep -E '^(add_ne_structs|add_name_attrs):' \
+          corpora/vrt/testcorp/testcorp.stages
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma nertag nertag2 nertags2/ -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      Aaltosen	Aaltonen	EnamexOrgClt/	EnamexOrgClt-B	|EnamexOrgClt-B-0|EnamexPrsHum-F-1|
+      museo	museo	/EnamexOrgClt	EnamexOrgClt-E	|EnamexOrgClt-E-0|
+      </sentence>
+      </text>
+  output:
+    stdout: |
+      add_ne_structs: done
+      add_name_attrs: superseded by ne structures from nertag2, nertags2
+    # No nerbio
+    file:describe.out: *attrs-ne
     file:corpora/vrt/testcorp/testcorp_names.vrt.gz: null
