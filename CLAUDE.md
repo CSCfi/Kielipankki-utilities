@@ -48,6 +48,9 @@ have `input.cmdline`, `input.stdin`, `output.stdout/stderr/returncode`).
   no trailing whitespace.
 - Python: single quotes for ordinary strings, `"""` for docstrings; type
   annotations and Google-style docstrings in new code.
+- Suggestion for comments and docstrings: prefer short paragraphs (at most
+  about 10 lines), one topic each, and lists rather than long sentences of
+  semicolon-separated clauses for checks, conditions, variables and the like.
 - British English spelling with -ize (not -ise).
 - Executables are kebab-case with no extension (`vrt-drop-attrs`, `korp-make`).
 - vrt-tools pattern: a thin entry script
