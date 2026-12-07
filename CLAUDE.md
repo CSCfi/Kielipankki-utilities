@@ -48,8 +48,10 @@ CODE`) in `scripts/tests/scripttests/scripttest_shlib_<module>.yaml`.
 - Bash, sh and Python 3 (target 3.10; much code is older). Shebangs:
   `#! /bin/bash`, `#! /bin/sh`, or `#! /usr/bin/env python3` followed by
   `# -*- mode: Python; -*-`.
-- Lines at most 80 characters; spaces only in new code (older files use tabs);
-  no trailing whitespace.
+- Lines at most 80 characters, except where wrapping is impossible or awkward
+  (such as option-name lists in shell `optspecs` and string literals in shell
+  scripts); spaces only in new code (older files use tabs); no trailing
+  whitespace.
 - Python: single quotes for ordinary strings, `"""` for docstrings; type
   annotations and Google-style docstrings in new code.
 - Suggestion for comments and docstrings: prefer short paragraphs (at most
