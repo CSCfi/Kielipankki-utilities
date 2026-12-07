@@ -2243,6 +2243,9 @@ test_skip_add_name_attrs () {
         # has succeeded (cwb-compress-rdx creates nerbio.crc at its
         # start)
 	echo "already present"
+    elif grep -q -s '^<ne[ >]' "$vrt_file"; then
+        # vrt-add-name-attrs.sh would overwrite them
+        echo "ne structures already present in input"
     fi
 }
 

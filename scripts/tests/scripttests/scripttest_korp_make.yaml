@@ -1753,6 +1753,30 @@
       s-ATT sentence_id
     file:corpora/vrt/testcorp/testcorp_names.vrt.gz: null
 
+- name: 'korp-make: ne structures in input with nertag (legacy)'
+  input:
+    # The legacy name attributes are not added, as they would overwrite
+    # the ne structures in the input
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      grep -c '^<ne' corpora/vrt/testcorp/testcorp.vrt &&
+      grep '^add_name_attrs:' corpora/vrt/testcorp/testcorp.stages
+    file:in.vrt: |
+      <!-- #vrt positional-attributes: word lemma nertag -->
+      <text title="Testi" datefrom="20210315" dateto="20210315" timefrom="000000" timeto="235959">
+      <sentence>
+      <ne name="Aaltosen museo" type="ORG" extra="x">
+      Aaltosen	Aaltonen	EnamexOrgClt/
+      museo	museo	/EnamexOrgClt
+      </ne>
+      </sentence>
+      </text>
+  output:
+    stdout: |
+      1
+      add_name_attrs: ne structures already present in input
+
 - name: 'korp-make: nertag superseded by nertag2 and nertags2'
   input:
     # With both the legacy nertag and nertag2, ne structures are added
