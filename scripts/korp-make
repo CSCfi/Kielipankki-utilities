@@ -9,9 +9,14 @@
 # - --add-structure-ids: Specify by structure type if existing values
 #   should be overwritten or not.
 # - Allow specifying structure id value format.
-# - Generate a VRT file containing all the added information: in
-#   particular, add the name attributes to the VRT before
-#   cwb-encoding.
+# - Remove the deprecated adding of name attributes from positional
+#   attribute nertag (add_name_attrs), which adds them only to the
+#   CWB data, not to the saved VRT files, and consider removing nertag
+#   from the default of --input-attributes.
+# - Evaluate how convert_timedata (korp-convert-timedata.sh) works,
+#   whether it is needed and what it should do: it adds (overwrites)
+#   time attributes only in the CWB data, but in practice, the input
+#   almost always already has the same values.
 # - Support different (or multiple) lemma attributes for generating
 #   lemmas without compound boundaries, lemgrams and word picture
 #   data.
@@ -21,6 +26,21 @@
 # - (?) Omit (instead of rejecting) positional attributes with a full
 #   stop or other invalid characters in their names in the
 #   positional-attributes comment.
+# - With --augment-data, do not re-encode existing positional
+#   attributes given in the input (such as word), as that overwrites
+#   their data in the corpus.
+# - add_datefromto: The default timespan pattern may take a "year"
+#   from the structure ids added by add_struct_ids (for example,
+#   datefrom="4" from id="t-4c63e3b3-...").
+# - --omit-attributes: Also recognize feature-set attributes without
+#   the trailing slash (nertags2 for nertags2/).
+# - When rerunning an interrupted run with a newer korp-make that has
+#   a new stage, the new stage is run although later stages were
+#   recorded as done: in that case, rerun the later stages, too.
+# - Limit the number of warnings from vrt-add-ne of unmatched NER
+#   tags and names not ending within a sentence, which may be one per
+#   name in noisy NER tags (invalid NER tags are already limited to
+#   10).
 
 
 progname=`basename $0`
@@ -392,8 +412,15 @@ no-wordpicture|skip-wordpicture !wordpicture
     do not extract word picture relations database tables
 no-name-attrs|no-name-attributes|skip-name-attrs|skip-name-attributes \
   !name_attrs
-    do not add named-entity information based on a NER tag as the last
-    positional attribute
+    do not add named-entity structures; by default, add ne (maximal
+    names) and ne1, ne2, ... (nested names) with vrt-add-ne from
+    positional attributes nertag2 and/or nertags2 (as output by
+    vrt-finnish-nertag; with --augment-data, using the word forms and
+    lemmas of the corpus); without them, add ne and nerbio from
+    nertag (deprecated) to the CWB data only. Attributes nertag, nertags and
+    nerbio with NER tags in the format of nertag2 are renamed to
+    nertag2, nertags2 and nerbio2 if none of the latter is present,
+    also with this option.
 remake-wordpicture-data
     force remaking word picture relations database tables; this option
     is needed only if recreating word picture data that has been left
@@ -450,6 +477,7 @@ vrt_rename_struct_attrs=$progdir/vrt-rename-struct-attrs.pl
 vrt_fix_attrs=$progdir/vrt-fix-attrs.py
 vrt_add_lemma_nobound=$vrttoolsdir/vrt-add-lemma-nobound
 vrt_add_lemgrams=$progdir/vrt-add-lemgrams.py
+vrt_add_ne=$vrttoolsdir/vrt-add-ne
 vrt_sort=$vrttoolsdir/vrt-sort
 vrt_add_id=$vrttoolsdir/vrt-add-id
 vrt_convert_chars=$vrttoolsdir/vrt-convert-chars
@@ -462,6 +490,7 @@ vrt_scramble=$vrttoolsdir/vrt-scramble
 cwbdata_extract_info=$progdir/cwbdata-extract-info.sh
 vrt_extract_lemgrams=$progdir/vrt-extract-lemgrams.sh
 run_extract_rels=$progdir/run-extract-rels.sh
+# DEPRECATED: used only by the deprecated add_name_attrs
 vrt_add_name_attrs=$progdir/vrt-add-name-attrs.sh
 korp_make_corpus_package=$progdir/korp-make-corpus-package.sh
 korp_mysql_import=$progdir/korp-mysql-import.sh
@@ -846,7 +875,7 @@ run_stage () {
 	# $? != 0 ], but that would require adding "return 0" to many
 	# of the test_skip_ functions.
 	if [ -s $tmp_prefix.errmsg ]; then
-	    cat $tmp_prefix.errmsg
+            cat $tmp_prefix.errmsg >&2
             # Exit with 1 if the test function returned 0
             exit $(( exitstat ? exitstat : 1 ))
 	fi
@@ -894,6 +923,7 @@ stages=(
     add_lemmas_without_boundaries "Adding lemmas without compound boundaries"
     add_lemgrams "Adding lemgrams"
     add_datefromto "Adding datefrom and dateto"
+    add_ne_structs "Adding named-entity structures"
     sort_texts "Sorting text elements"
     save_full_vrt "Saving complete VRT file"
     omit_structures "Omitting structures"
@@ -1202,6 +1232,9 @@ check_input_attrs () {
     if [ "x$no_word_attr" = x ] && [ "$attrnum_word" = "-1" ]; then
 	initial_input_attrs="word $initial_input_attrs"
     fi
+    # After adding word, so that the attribute numbers match the fields
+    # of $vrt_file
+    rename_new_format_nertag_attrs
     attrcount=$(count_words $initial_input_attrs)
     vrt_attrcount=$(vrt_get_posattr_count $vrt_file)
     if [ "$attrcount" != "$vrt_attrcount" ]; then
@@ -1245,6 +1278,56 @@ check_input_attrs () {
     stages[$next_stage_idx]=$next_stage_fn
     stages[$(($next_stage_idx + 1))]=$next_stage_descr
     input_attrs=$initial_input_attrs
+}
+
+# rename_new_format_nertag_attrs
+#
+# If positional attribute nertag contains NER tags in the format of
+# nertag2 (such as EnamexOrgClt-B), as output by vrt-finnish-nertag
+# --tag nertag (as instructed in older versions of the NER tagging
+# how-to), rename nertag, nertags and nerbio in $initial_input_attrs
+# to nertag2, nertags2 and nerbio2. Then add_ne_structs adds ne
+# structures from them, instead of the deprecated add_name_attrs,
+# which does not understand the format, and check_input_attrs
+# updates the positional-attributes comment. Rename them also in
+# $omit_attrs, so that --omit-attributes with the old names works.
+#
+# The format is detected from the first value of nertag other than
+# "_", so normally only the start of $vrt_file is read; for that,
+# $initial_input_attrs must list all the fields of $vrt_file,
+# including word. Nothing is renamed if any of the new names is
+# already present.
+rename_new_format_nertag_attrs () {
+    local attrs_bare=${initial_input_attrs///} attrnum msg
+    attrnum=$(word_index nertag $attrs_bare)
+    if [ "$attrnum" = -1 ] ||
+           word_in nertag2 "$attrs_bare" ||
+           word_in nertags2 "$attrs_bare" ||
+           word_in nerbio2 "$attrs_bare"
+    then
+        return
+    fi
+    awk -F'\t' -v col=$attrnum '
+        /^</ { next }
+        $col != "" && $col != "_" { found = 1; exit ($col !~ /-[BIEF]$/) }
+        END { if (! found) exit 1 }' "$vrt_file" ||
+        return 0
+    initial_input_attrs=$(rename_old_nertag_attr_names $initial_input_attrs)
+    omit_attrs=$(rename_old_nertag_attr_names $omit_attrs)
+    msg="Positional attribute nertag contains NER tags in the format of"
+    msg="$msg nertag2: renaming positional attributes nertag, nertags and"
+    warn "$msg nerbio (if present) to nertag2, nertags2 and nerbio2"
+}
+
+# rename_old_nertag_attr_names attr ...
+#
+# Output the attribute names attr ... separated by spaces, with
+# nertag, nertags(/) and nerbio renamed to nertag2, nertags2(/) and
+# nerbio2.
+rename_old_nertag_attr_names () {
+    echo " $* " |
+    sed -e 's| nertag | nertag2 |; s| nertags\(/\?\) | nertags2\1 |;
+            s| nerbio | nerbio2 |; s|^ ||; s| $||'
 }
 
 has_only_ud_attrs () {
@@ -1476,6 +1559,14 @@ test_skip_add_lemgrams () {
     fi
 }
 
+# has_posattr attr
+#
+# Return true if the current positional attributes ($input_attrs)
+# contain attr, ignoring the slashes marking feature-set attributes.
+has_posattr () {
+    word_in "$1" "${input_attrs///}"
+}
+
 add_datefromto () {
     local opts
     if [ "x$corpus_date" = "xunknown" ]; then
@@ -1506,6 +1597,165 @@ test_skip_add_datefromto () {
     then
         echo "augmenting data and already present in existing data"
     fi
+}
+
+# add_ne_structs
+#
+# Add named-entity structures with vrt-add-ne: ne for maximal names
+# and ne1, ne2, ... for nested names. The NER tags come from:
+# - nertag2 (maximal names) and nertags2 (all names with their
+#   nesting levels), if both are present;
+# - nertag2 only: only maximal names are added;
+# - nertags2 only: maximal names are those at nesting level 0.
+# The stage comes:
+# - after add_lemmas_without_boundaries, so that the name attribute
+#   is based on lemmas without compound boundaries;
+# - after add_datefromto, so that vrt-extract-timespans does not take
+#   dates from the attributes of the structures (such as a year in a
+#   name);
+# - before save_full_vrt, so that the saved VRT files also contain the
+#   structures, and before scramble_structs, so that the structures
+#   move with their sentences.
+add_ne_structs () {
+    local msg opts=
+    if [ "x$augment_data" != x ]; then
+        if ! corpus_has_attr $corpus p word; then
+            msg="Corpus $corpus has no positional attribute word, needed"
+            error "$msg for adding named-entity structures; use --no-name-attrs"
+        fi
+    elif ! has_posattr word; then
+        msg="Positional attribute word, needed for adding named-entity"
+        msg="$msg structures, not present; include word (and lemma) in the"
+        error "$msg input or use --no-name-attrs"
+    fi
+    if ! has_posattr nertag2; then
+        # Explicitly, instead of relying on vrt-add-ne falling back to
+        # nertags2 when the default nertag2 is missing
+        opts=--nertag=
+        echo_verb "  No positional attribute nertag2:" \
+                  "taking maximal names from nertags2"
+    elif ! has_posattr nertags2; then
+        opts=--maximal-only
+        echo_verb "  No positional attribute nertags2:" \
+                  "adding only maximal names"
+    fi
+    if [ "x$augment_data" != x ] && corpus_has_attr $corpus s ne_name; then
+        echo_verb "  Note: Replacing the existing ne structures of" \
+                  "corpus $corpus"
+    fi
+    # vrt-add-ne finds the attributes by the names in the
+    # positional-attributes comment, so make sure it is up to date
+    if [ "x$(test_skip_adjust_posattrs_comment)" = x ]; then
+        adjust_posattrs_comment
+    fi
+    if [ "x$augment_data" != x ]; then
+        process_vrt add_ne_with_corpus_attrs $opts
+    else
+        process_vrt $vrt_add_ne $opts
+    fi
+}
+
+test_skip_add_ne_structs () {
+    local attr omitted=
+    if [ "x$name_attrs" = x ]; then
+        echo "requested not to add"
+    elif ! has_posattr nertag2 && ! has_posattr nertags2; then
+        for attr in nertag2 nertags2; do
+            if word_in $attr "${omit_attrs///}"; then
+                omitted="$omitted $attr"
+            fi
+        done
+        if [ "x$omitted" != x ]; then
+            echo "NER tags omitted with --omit-attributes:$omitted"
+        else
+            echo "NER tags not present" \
+                 "(positional attributes nertag2, nertags2)"
+        fi
+    elif grep -q -s '^<ne[ >]' "$vrt_file"; then
+        # vrt-add-ne would add new ne structures embedded in the
+        # existing ones
+        echo "already present in input"
+    fi
+}
+
+# add_ne_with_corpus_attrs [vrt_add_ne_opts ...]
+#
+# Run vrt-add-ne on stdin with the word forms and lemmas of the
+# existing corpus (with --augment-data):
+# - the augmenting input usually lacks them, and adding them to it
+#   does not help, as cwb_encode would re-encode them over those of
+#   the corpus;
+# - its lemma, if any, may still contain compound boundaries, as
+#   add_lemmas_without_boundaries is skipped if the corpus has
+#   lemmacomp.
+# Add them to the token lines as the first attributes corpus_word and
+# corpus_lemma, and remove them from the output of vrt-add-ne. If
+# the corpus has no lemma, vrt-add-ne uses the lemma of the input, if
+# any, or else the word forms, with a warning. The input must have a
+# positional-attributes comment and the same tokens in the same order
+# as the corpus.
+add_ne_with_corpus_attrs () {
+    local attrs=word attr tmp_attrs ne_opts
+    if corpus_has_attr $corpus p lemma; then
+        attrs="word lemma"
+    fi
+    for attr in $attrs; do
+        tmp_attrs="$tmp_attrs corpus_$attr"
+        ne_opts="$ne_opts --$attr=corpus_$attr"
+    done
+    tmp_attrs=${tmp_attrs# }
+    # cwb-decode -x encodes special characters as XML entities, as in
+    # VRT; grep removes the XML declaration and the corpus tags;
+    # vrt-convert-chars --decode restores the characters (such as space
+    # and /) that vrt-convert-chars --encode in cwb_encode encoded as
+    # U+007F to U+0083. Reading the tokens from a process substitution
+    # avoids a temporary file of the size of the corpus. The exit
+    # status of cwb-decode is lost, but a premature end of its output is
+    # detected as the input having more tokens than the corpus.
+    awk -F'\t' -v OFS='\t' -v progname="$progname" -v corpus="$corpus" \
+        -v attrs="$tmp_attrs" -v tokfile=<(
+            $cwb_bindir/cwb-decode -r "$cwb_regdir" -Cx $corpus \
+                $(add_prefix "-P " $attrs) |
+            grep -v '^<' |
+            $vrt_convert_chars --decode) '
+        function fail(msg) {
+            print progname ": " msg > "/dev/stderr"
+            failed = 1
+            exit 1
+        }
+        /^<!-- #vrt positional-attributes: / {
+            sub(/: /, ": " attrs " ")
+            print
+            next
+        }
+        /^</ { print; next }
+        {
+            if ((getline tok < tokfile) <= 0) {
+                fail("The input has more tokens than corpus " corpus \
+                     " (at line " NR ")")
+            }
+            print tok, $0
+        }
+        END {
+            if (! failed && (getline tok < tokfile) > 0) {
+                fail("The input has fewer tokens than corpus " corpus)
+            }
+        }' |
+    $vrt_add_ne $ne_opts "$@" |
+    awk -F'\t' -v OFS='\t' -v attrs="$tmp_attrs" \
+        -v attrcount=$(count_words $attrs) '
+        /^<!-- #vrt positional-attributes: / {
+            sub(": " attrs " ", ": ")
+            print
+            next
+        }
+        /^</ { print; next }
+        {
+            for (i = 1; i <= attrcount; i++) {
+                sub(/^[^\t]*\t/, "")
+            }
+            print
+        }'
 }
 
 sort_texts () {
@@ -1800,8 +2050,38 @@ cwb_encode () {
     if [ "x$augment_data" = x ]; then
         mv "$regfile_tmp" "$cwb_regdir/$corpus" || return
     else
+        warn_stale_ne_structs "$structnames"
         # For existing corpora, add the new attributes to the registry
 	add_attrs_to_registry "$structnames"
+    fi
+}
+
+# warn_stale_ne_structs structspecs
+#
+# When augmenting data with ne structures (structspecs as output by
+# vrt-list-struct-attrs), warn about the nested name structures ne1,
+# ne2, ... and the legacy positional attribute nerbio of the corpus
+# that the new data does not replace: they are kept but no longer
+# match the new ne structures.
+warn_stale_ne_structs () {
+    local structspec structs attr stale msg
+    for structspec in $1; do
+        structs="$structs ${structspec%%:*}"
+    done
+    if ! word_in ne "$structs"; then
+        return
+    fi
+    for attr in $(corpus_list_attrs $corpus s | grep -E '^ne[0-9]+$'); do
+        if ! word_in $attr "$structs"; then
+            stale="$stale $attr"
+        fi
+    done
+    if corpus_has_attr $corpus p nerbio && ! has_posattr nerbio; then
+        stale="$stale nerbio"
+    fi
+    if [ "x$stale" != x ]; then
+        msg="Corpus $corpus has named-entity attributes not replaced by"
+        warn "$msg the new ne structures and no longer matching them:$stale"
     fi
 }
 
@@ -1948,7 +2228,15 @@ test_skip_extract_wordpict_rels () {
     echo "already extracted"
 }
 
+# DEPRECATED: Adding name attributes from the positional attribute
+# nertag via a separate VRT file is superseded by add_ne_structs and
+# will be removed.
 add_name_attrs () {
+    local msg="Adding name attributes from positional attribute nertag"
+    msg="$msg is deprecated and will be removed; use vrt-finnish-nertag"
+    msg="$msg to add nertag2 and nertags2, from which korp-make adds ne"
+    msg="$msg structures"
+    warn "$msg"
     # --force regenerates the name attributes left incomplete by an
     # interrupted previous run (see test_skip_add_name_attrs)
     run_cmd $vrt_add_name_attrs --force $corpus @data @data
@@ -1957,7 +2245,9 @@ add_name_attrs () {
 test_skip_add_name_attrs () {
     if [ "x$name_attrs" = x ]; then
 	echo "requested not to add"
-    elif ! word_in "nertag" "$input_attrs"; then
+    elif has_posattr nertag2 || has_posattr nertags2; then
+        echo "superseded by ne structures from nertag2, nertags2"
+    elif ! has_posattr nertag; then
 	echo "NER tags not present (positional attribute nertag)"
     elif corpus_has_attr $corpus s ne_ex &&
              [ -e "$datadir/nerbio.crc" ] &&
@@ -1968,6 +2258,9 @@ test_skip_add_name_attrs () {
         # has succeeded (cwb-compress-rdx creates nerbio.crc at its
         # start)
 	echo "already present"
+    elif grep -q -s '^<ne[ >]' "$vrt_file"; then
+        # vrt-add-name-attrs.sh would overwrite them
+        echo "ne structures already present in input"
     fi
 }
 

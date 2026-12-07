@@ -42,18 +42,18 @@ In file ‘*.out’ the STATUS should be ‘0’.
 
 **vrt-finnish-nertag** at the moment has three output formats, which could be produced all three, by running the script three times: One after the other in the given order, with the result of the preceeding step as input for the following step.
 
-	$ bin/game --job names --log log/names -C 1 --GiB=16 --minutes 30 --small bin/vrt-finnish-nertag -I Dmax --tag nertag --max // nertag-data/a000/*.vrf
+	$ bin/game --job names --log log/names -C 1 --GiB=16 --minutes 30 --small bin/vrt-finnish-nertag -I Dmax --max // nertag-data/a000/*.vrf
 
-    $ bin/game --job names --log log/names -C 1 --GiB=16 --minutes 30 --small bin/vrt-finnish-nertag -I Dmax/Eall --tag nertags/ --all // nertag-data/a000/*.vrf.Dmax
+    $ bin/game --job names --log log/names -C 1 --GiB=16 --minutes 30 --small bin/vrt-finnish-nertag -I Dmax/Eall --all // nertag-data/a000/*.vrf.Dmax
 
-    $ bin/game --job names --log log/names -C 1 --GiB=16 --minutes 30 --small bin/vrt-finnish-nertag -I Eall/Fbio --tag nerbio --bio // nertag-data/a000/*.vrf.Eall
+    $ bin/game --job names --log log/names -C 1 --GiB=16 --minutes 30 --small bin/vrt-finnish-nertag -I Eall/Fbio --bio // nertag-data/a000/*.vrf.Eall
 
 
 For more information on the tool **vrt-finnish-nertag**, see the help:
 
 	$ bin/vrt-finnish-nertag -h
 
-The output field names are 'nertag' for --max, 'nertags/' for --all and 'nerbio' for --bio. 
+The output field names are 'nertag2' for --max, 'nertags2/' for --all and 'nerbio2' for --bio (the defaults). Keep these names: korp-make adds the named-entity structures based on 'nertag2' and 'nertags2/'. (If NER tags in this format are in attributes named 'nertag', 'nertags/' and 'nerbio', as instructed in older versions of this how-to, korp-make renames them with a warning; an attribute 'nertag' with NER tags in the older format is processed with a deprecated method.)
 
       --max annotate maximal names
       --all annotate all ways that names overlap
@@ -71,7 +71,7 @@ The input files’ names have the extension 'vrf.Fbio' (the result of the last r
 
 The names and order of positional attributes for NERtagged data should be:
 
-	<!-- #vrt positional-attributes: word ref lemma pos msd dephead deprel nerbio nertags/ nertag wid spaces -->
+	<!-- #vrt positional-attributes: word ref lemma pos msd dephead deprel nerbio2 nertags2/ nertag2 wid spaces -->
 
 It might be necessary to rename and re-order the positional attributes after NER-tagging. For instructions on how to rename and re-order positional attributes, see [docs: how to order positional attributes](howto_pos_attributes.md).
 
