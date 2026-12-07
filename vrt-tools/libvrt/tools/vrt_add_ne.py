@@ -47,6 +47,26 @@ _NERTAG_RE = re.compile(rb'''(?P<fulltype>
 # A compound boundary marker in a lemma, as in "kauppa#tori"
 _COMPOUND_BOUNDARY_RE = re.compile(r'(?<=\w)#(?=\w)')
 
+# A valid named-entity structure name (--ne): like an attribute name
+# but not ending in a digit, so that <structN> for nested names is
+# unambiguous
+_NE_STRUCT_NAME_RE = re.compile(rb'[_a-z](?:[_a-z0-9]*[_a-z])?')
+
+
+def _ne_structs_pattern(struct: bytes) -> bytes:
+    """Return a regex pattern for named-entity structure names.
+
+    Args:
+        struct: The name of the named-entity structure (--ne).
+
+    Returns:
+        A pattern matching `struct` optionally followed by digits:
+        `struct` and the numbered nested named-entity structures
+        `structN` (N = 1, 2, ...), but also names such as `struct0`,
+        which vrt-add-ne does not produce.
+    """
+    return re.escape(struct) + rb'[0-9]*'
+
 
 # The maximum number of warnings for invalid NER tags; the total
 # number of invalid NER tags is reported at the end
@@ -172,6 +192,11 @@ class VrtNeAdder(InputProcessor):
     # - `placename_source`: For location names, `ner`; otherwise
     #   empty.
     #
+    # Named-entity structures:
+    # - The name of the named-entity structure is `ne` by default and
+    #   can be changed with --ne. The attribute names of the structure
+    #   are fixed.
+    #
     # Errors and limitations:
     # - The tool exits with an error if a required positional
     #   attribute is missing (including a maximal NER tag attribute
@@ -183,15 +208,15 @@ class VrtNeAdder(InputProcessor):
     # - Structures within a sentence may begin or end within a name,
     #   which results in crossing structures.
     DESCRIPTION = """
-    Add <ne> structures for names to VRT input containing NER tags in
-    positional attributes, as produced by vrt-finnish-nertag --max and
-    --all (--max is optional: without it, maximal names are taken from
-    the --all output). Maximal names are enclosed in <ne> and nested
-    names in <neN> (N = 1, 2, ...) or in embedded <ne> (with
-    --recursive-nested). The structures have the attributes name (the
-    word forms of the name, for Enamex with the last one replaced by
-    its lemma), fulltype, ex, type, subtype, placename and
-    placename_source.
+    Add <ne> structures (or structures named with --ne) for names to
+    VRT input containing NER tags in positional attributes, as
+    produced by vrt-finnish-nertag --max and --all (--max is optional:
+    without it, maximal names are taken from the --all output). Maximal
+    names are enclosed in <ne> and nested names in <neN> (N = 1, 2,
+    ...) or in embedded <ne> (with --recursive-nested). The structures
+    have the attributes name (the word forms of the name, for Enamex
+    with the last one replaced by its lemma), fulltype, ex, type,
+    subtype, placename and placename_source.
     """
     EPILOG = """
     The tool warns of invalid NER tags (only the first 10, followed by
@@ -224,8 +249,13 @@ class VrtNeAdder(InputProcessor):
          '''enclose nested names in recursively embedded <ne> structures
             instead of numbered <ne1>, <ne2>, ... by nesting level
             (note that cwb-encode then needs a maximum embedding depth
-            for ne, such as "-S ne:2+name+...", to keep the embedded
-            structures)'''),
+            for ne, or the structure named with --ne, such as
+            "-S ne:2+name+...", to keep the embedded structures)'''),
+        ('--ne = struct:encode_utf8 "ne"',
+         '''named-entity structure name is struct: enclose maximal names
+            in <struct> and nested names in <structN> (or in embedded
+            <struct> with --recursive-nested), with the attributes
+            listed above; struct may not end in a digit'''),
         ('--sentence = struct:encode_utf8 "sentence"',
          '''sentence structure name is struct: a name may not cross the
             end of a struct structure'''),
@@ -243,6 +273,19 @@ class VrtNeAdder(InputProcessor):
         # remove it from those specified
         for attr in ('word', 'lemma', 'nertag', 'multi_nertag'):
             setattr(args, attr, getattr(args, attr).rstrip(b'/'))
+        if not _NE_STRUCT_NAME_RE.fullmatch(args.ne):
+            self.error_exit(
+                'Invalid named-entity structure name \''
+                + args.ne.decode('utf-8', 'backslashreplace')
+                + '\': it must consist of lower-case letters a-z, digits'
+                ' and underscores, begin with a letter or underscore and'
+                ' not end in a digit')
+        # The sentence structure would otherwise be added or removed
+        # as a named-entity structure
+        if re.fullmatch(_ne_structs_pattern(args.ne), args.sentence):
+            self.error_exit('The sentence structure may not be the'
+                            ' named-entity structure or a numbered nested'
+                            ' named-entity structure')
         super().check_args(args)
 
     def main(self, args, inf, ouf):
@@ -291,7 +334,8 @@ class VrtNeAdder(InputProcessor):
             Returns:
                 The lines of `name` with the maximal name enclosed in
                 <ne> and, unless `args.maximal_only`, nested names in
-                <neN> (or <ne>; see `add_nested_ne_tags`).
+                <neN> (or <ne>; see `add_nested_ne_tags`), where ne is
+                `args.ne`.
             """
             if not name.lines[-1].endswith(b'\n'):
                 # Last input line without a newline: add it, so that
@@ -433,13 +477,13 @@ class VrtNeAdder(InputProcessor):
                     positional attributes.
                 depth: The nesting level of the name: if > 0 and not
                     `args.recursive_nested`, use structure <neN>,
-                    where N is `depth`.
+                    where ne is `args.ne` and N is `depth`.
 
             Returns:
                 The start tag and the end tag, with newlines.
             """
-            struct = (b'ne' if depth == 0 or args.recursive_nested
-                      else f'ne{depth}'.encode())
+            struct = (args.ne if depth == 0 or args.recursive_nested
+                      else args.ne + str(depth).encode())
             return (ml.starttag(struct,
                                 make_ne_attrs(nertag_parts, name_tokens)),
                     b'</' + struct + b'>\n')

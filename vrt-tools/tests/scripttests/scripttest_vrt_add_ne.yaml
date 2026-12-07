@@ -1977,6 +1977,102 @@
       </sentence>
 
 
+# Named-entity structure name (--ne)
+
+- name: 'vrt-add-ne: --ne'
+  input:
+    cmdline: vrt-add-ne --ne nex
+    stdin: *input-two-level-each-word
+  output:
+    stdout: &output-two-level-each-word-nex |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
+      <text a="b">
+      <sentence x="1">
+      <nex name="Euroopan Suomen Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Euroopan Suomen Turku" placename_source="ner">
+      <nex1 name="Eurooppa" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Eurooppa" placename_source="ner">
+      Euroopan	Eurooppa	EnamexLocPpl-B	|EnamexLocPpl-B-0|EnamexLocPpl-F-1|	B-LOC
+      </nex1>
+      <nex1 name="Suomen Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Suomen Turku" placename_source="ner">
+      <nex2 name="Suomi" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Suomi" placename_source="ner">
+      Suomen	Suomi	_	|EnamexLocPpl-B-1|EnamexLocPpl-F-2|	I-LOC
+      </nex2>
+      <nex2 name="Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Turku" placename_source="ner">
+      Turussa	Turku	EnamexLocPpl-E	|EnamexLocPpl-E-0|EnamexLocPpl-E-1|EnamexLocPpl-F-2|	I-LOC
+      </nex2>
+      </nex1>
+      </nex>
+      </sentence>
+
+- name: 'vrt-add-ne: --ne, --recursive-nested'
+  input:
+    cmdline: vrt-add-ne --ne nex --recursive-nested
+    stdin: *input-two-level-each-word
+  output:
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
+      <text a="b">
+      <sentence x="1">
+      <nex name="Euroopan Suomen Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Euroopan Suomen Turku" placename_source="ner">
+      <nex name="Eurooppa" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Eurooppa" placename_source="ner">
+      Euroopan	Eurooppa	EnamexLocPpl-B	|EnamexLocPpl-B-0|EnamexLocPpl-F-1|	B-LOC
+      </nex>
+      <nex name="Suomen Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Suomen Turku" placename_source="ner">
+      <nex name="Suomi" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Suomi" placename_source="ner">
+      Suomen	Suomi	_	|EnamexLocPpl-B-1|EnamexLocPpl-F-2|	I-LOC
+      </nex>
+      <nex name="Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Turku" placename_source="ner">
+      Turussa	Turku	EnamexLocPpl-E	|EnamexLocPpl-E-0|EnamexLocPpl-E-1|EnamexLocPpl-F-2|	I-LOC
+      </nex>
+      </nex>
+      </nex>
+      </sentence>
+
+# A structure name ending in a digit would be ambiguous with the
+# numbered structures for nested names
+- name: 'vrt-add-ne: --ne ending in a digit'
+  input:
+    cmdline: vrt-add-ne --ne ne1
+    stdin: *input-two-level-each-word
+  output:
+    returncode: 1
+    stdout: ''
+    stderr: |
+      vrt-add-ne: Invalid named-entity structure name 'ne1': it must consist of lower-case letters a-z, digits and underscores, begin with a letter or underscore and not end in a digit
+
+- name: 'vrt-add-ne: --ne with upper-case letters'
+  input:
+    cmdline: vrt-add-ne --ne Ne
+    stdin: *input-two-level-each-word
+  output:
+    returncode: 1
+    stdout: ''
+    stderr: |
+      vrt-add-ne: Invalid named-entity structure name 'Ne': it must consist of lower-case letters a-z, digits and underscores, begin with a letter or underscore and not end in a digit
+
+- name: 'vrt-add-ne: --ne empty'
+  input:
+    cmdline: vrt-add-ne --ne=""
+    stdin: *input-two-level-each-word
+  output:
+    returncode: 1
+    stdout: ''
+    stderr: |
+      vrt-add-ne: Invalid named-entity structure name '': it must consist of lower-case letters a-z, digits and underscores, begin with a letter or underscore and not end in a digit
+
+- name: 'vrt-add-ne: --sentence same as --ne or a numbered one'
+  input:
+    cmdline:
+      - vrt-add-ne --ne sentence
+      - vrt-add-ne --ne s --sentence s
+      - vrt-add-ne --ne s --sentence s1
+    stdin: *input-two-level-each-word
+  output:
+    returncode: 1
+    stdout: ''
+    stderr: |
+      vrt-add-ne: The sentence structure may not be the named-entity structure or a numbered nested named-entity structure
+
+
 # Maximal NER tags from the multiple NER tags attribute (nesting level
 # 0), as without nertag2 or with --nertag=""
 
