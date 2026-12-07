@@ -421,6 +421,17 @@ no-name-attrs|no-name-attributes|skip-name-attrs|skip-name-attributes \
     nerbio with NER tags in the format of nertag2 are renamed to
     nertag2, nertags2 and nerbio2 if none of the latter is present,
     also with this option.
+existing-ne-structures|existing-ne-structs=MODE "error" existing_ne_structs
+    what to do with ne and ne1, ne2, ... structures already in the
+    input when adding named-entity structures with vrt-add-ne:
+    "error": stop with an error; "replace": replace them with new
+    ones; to keep them, use --no-name-attrs (no named-entity
+    structures are then added). The structures that korp-make added
+    on a previous run are always replaced when it reuses the VRT
+    file of that run. With --generate-input-from-data, named-entity
+    structures are not added if the corpus already has ne
+    structures, unless MODE is "replace". (The deprecated method
+    from nertag never replaces existing ne structures.)
 remake-wordpicture-data
     force remaking word picture relations database tables; this option
     is needed only if recreating word picture data that has been left
@@ -639,6 +650,16 @@ case $compound_boundary_alg in
 	;;
 esac
 
+existing_ne_structs=${existing_ne_structs,,}
+case $existing_ne_structs in
+    error | replace )
+        :
+        ;;
+    * )
+        error 'Invalid mode in --existing-ne-structs: allowed values are "error" and "replace".'
+        ;;
+esac
+
 echo_verb "Running: $cmdline_orig"
 echo_verb "Processed arguments: $cmdline_args_processed"
 
@@ -674,6 +695,11 @@ seed_file=$vrtdir/$corpus.seed
 # (empty if none), before renaming in check_input_attrs; separate for
 # $corpus.vrt and $corpus-augm.vrt
 input_posattrs_file=${vrt_file%.vrt}.input-posattrs
+# Exists if add_ne_structs has added ne structures to $vrt_file, so
+# that a later run reusing $vrt_file replaces them instead of taking
+# them as ne structures in the input; separate for $corpus.vrt and
+# $corpus-augm.vrt
+ne_added_file=${vrt_file%.vrt}.ne-added
 # Should the information from a previous run be checked
 check_prev_run=
 
@@ -710,7 +736,7 @@ existing_token_count=0
 remove_existing_data () {
     # Remove VRT files and korp-make state
     echo_verb "Removing korp-make state files because of --force"
-    rm -f $vrtdir/$corpus{,-augm}.{vrt{,.gz},input-posattrs} \
+    rm -f $vrtdir/$corpus{,-augm}.{vrt{,.gz},input-posattrs,ne-added} \
         $stages_file $opts_file $seed_file
     if [ "x$augment_data" = x ]; then
         # If not augmenting, also remove generated corpus data
@@ -732,21 +758,26 @@ run_cmd () {
     "$@"
 }
 
-# process_vrt cmd [args ...]
+# process_vrt [--error-hint hint] cmd [args ...]
 #
 # Process $vrt_file with cmd args, replacing $vrt_file with the
 # output. If cmd fails, remove the partial output, keep $vrt_file
 # unchanged and exit with the exit code of cmd: a stage function may
 # run other commands after process_vrt, so a failure would otherwise
-# be masked.
+# be masked. If --error-hint is given with a non-empty hint, append
+# "; hint" to the error message.
 process_vrt () {
-    local exitcode msg
+    local exitcode msg hint=
+    if [ "x$1" = "x--error-hint" ]; then
+        hint=$2
+        shift 2
+    fi
     run_cmd "$@" < "$vrt_file" > "$vrt_file.new"
     exitcode=$?
     if [ $exitcode != 0 ]; then
         rm -f "$vrt_file.new"
         msg="Terminating due to errors in subprocess ${1##*/}"
-        error $exitcode "$msg (exit code $exitcode)"
+        error $exitcode "$msg (exit code $exitcode)${hint:+; $hint}"
     fi
     replace_file "$vrt_file" "$vrt_file.new"
 }
@@ -1093,7 +1124,7 @@ combine_input () {
     # the already encoded attributes (assuming that cwb-encode was told
     # to skip empty lines). comprcat "" reads stdin.
     input_token_count=0
-    rm -f "$errfile"
+    rm -f "$errfile" "$ne_added_file"
     for fname in "${input_files[@]:-}"; do
         comprcat "$fname" |
         fname=${fname:-standard input} posattrs=$posattrs \
@@ -1435,6 +1466,7 @@ filter_and_reorder_posattrs () {
 generate_input () {
     existing_token_count=$(get_corpus_token_count $corpus)
     echo_verb "  $existing_token_count tokens in the existing data"
+    rm -f "$ne_added_file"
     run_cmd $cwbdata2vrt $corpus > $vrt_file || return
     # Use echo to convert newlines in corpus_list_attrs to spaces
     input_attrs=$(echo $(corpus_list_attrs $corpus POS))
@@ -1616,8 +1648,14 @@ test_skip_add_datefromto () {
 # - before save_full_vrt, so that the saved VRT files also contain the
 #   structures, and before scramble_structs, so that the structures
 #   move with their sentences.
+# ne structures already in the input are an error or replaced, as
+# specified with --existing-ne-structs (passed to vrt-add-ne as
+# --existing). Those added by this stage on a previous run are
+# replaced on a later run reusing $vrt_file ($ne_added_file exists).
+# With --generate-input-from-data, test_skip_add_ne_structs skips
+# the stage if the corpus has ne structures, unless replacing.
 add_ne_structs () {
-    local msg opts=
+    local msg existing=$existing_ne_structs opts hint cmd=$vrt_add_ne
     if [ "x$augment_data" != x ]; then
         if ! corpus_has_attr $corpus p word; then
             msg="Corpus $corpus has no positional attribute word, needed"
@@ -1628,14 +1666,19 @@ add_ne_structs () {
         msg="$msg structures, not present; include word (and lemma) in the"
         error "$msg input or use --no-name-attrs"
     fi
+    if [ -e "$ne_added_file" ]; then
+        existing=replace
+        echo_verb "  Replacing the ne structures added on a previous run"
+    fi
+    opts=--existing=$existing
     if ! has_posattr nertag2; then
         # Explicitly, instead of relying on vrt-add-ne falling back to
         # nertags2 when the default nertag2 is missing
-        opts=--nertag=
+        opts="$opts --nertag="
         echo_verb "  No positional attribute nertag2:" \
                   "taking maximal names from nertags2"
     elif ! has_posattr nertags2; then
-        opts=--maximal-only
+        opts="$opts --maximal-only"
         echo_verb "  No positional attribute nertags2:" \
                   "adding only maximal names"
     fi
@@ -1648,17 +1691,32 @@ add_ne_structs () {
     if [ "x$(test_skip_adjust_posattrs_comment)" = x ]; then
         adjust_posattrs_comment
     fi
-    if [ "x$augment_data" != x ]; then
-        process_vrt add_ne_with_corpus_attrs $opts
-    else
-        process_vrt $vrt_add_ne $opts
+    # The hint is also shown if vrt-add-ne fails for another reason,
+    # so it is conditional; with "replace", existing ne structures
+    # cannot be the reason
+    if [ "$existing" = error ]; then
+        hint="if the input already has ne structures, use"
+        hint="$hint --existing-ne-structs=replace or --no-name-attrs"
     fi
+    if [ "x$augment_data" != x ]; then
+        cmd=add_ne_with_corpus_attrs
+    fi
+    process_vrt --error-hint "$hint" $cmd $opts
+    touch "$ne_added_file"
 }
 
 test_skip_add_ne_structs () {
     local attr omitted=
     if [ "x$name_attrs" = x ]; then
         echo "requested not to add"
+    elif [ "x$generate_input" != x ] &&
+             [ "$existing_ne_structs" != replace ] &&
+             corpus_has_attr $corpus s ne; then
+        # The ne structures decoded from the corpus may have been
+        # added by korp-make or have been in its input, which cannot
+        # be told apart (generate_input removes $ne_added_file), so
+        # keep them instead of exiting with an error
+        echo "already present in corpus data"
     elif ! has_posattr nertag2 && ! has_posattr nertags2; then
         for attr in nertag2 nertags2; do
             if word_in $attr "${omit_attrs///}"; then
@@ -1671,10 +1729,6 @@ test_skip_add_ne_structs () {
             echo "NER tags not present" \
                  "(positional attributes nertag2, nertags2)"
         fi
-    elif grep -q -s '^<ne[ >]' "$vrt_file"; then
-        # vrt-add-ne would add new ne structures embedded in the
-        # existing ones
-        echo "already present in input"
     fi
 }
 
