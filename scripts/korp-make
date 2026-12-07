@@ -26,6 +26,21 @@
 # - (?) Omit (instead of rejecting) positional attributes with a full
 #   stop or other invalid characters in their names in the
 #   positional-attributes comment.
+# - With --augment-data, do not re-encode existing positional
+#   attributes given in the input (such as word), as that overwrites
+#   their data in the corpus.
+# - add_datefromto: The default timespan pattern may take a "year"
+#   from the structure ids added by add_struct_ids (for example,
+#   datefrom="4" from id="t-4c63e3b3-...").
+# - --omit-attributes: Also recognize feature-set attributes without
+#   the trailing slash (nertags2 for nertags2/).
+# - When rerunning an interrupted run with a newer korp-make that has
+#   a new stage, the new stage is run although later stages were
+#   recorded as done: in that case, rerun the later stages, too.
+# - Limit the number of warnings from vrt-add-ne of unmatched NER
+#   tags and names not ending within a sentence, which may be one per
+#   name in noisy NER tags (invalid NER tags are already limited to
+#   10).
 
 
 progname=`basename $0`
