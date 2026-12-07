@@ -194,8 +194,20 @@ class VrtNeAdder(InputProcessor):
     #
     # Named-entity structures:
     # - The name of the named-entity structure is `ne` by default and
-    #   can be changed with --ne. The attribute names of the structure
+    #   can be changed with --ne, but not to `text`, `paragraph` or
+    #   the sentence structure. The attribute names of the structure
     #   are fixed.
+    # - Existing named-entity structures `<ne>` and `<neN>` (N = 1, 2,
+    #   ...; in fact `ne` followed by any digits) in the input are an
+    #   error by default. With --existing=replace, they are all
+    #   removed (also `<neN>` with --maximal-only), whatever their
+    #   attributes, and new ones are added. Running vrt-add-ne
+    #   --existing=replace on its own output with the same options
+    #   reproduces the output.
+    # - To keep the existing named-entity structures, add the new ones
+    #   under another name with --ne. Structures with the same prefix
+    #   but another name, such as `<nest>`, are not named-entity
+    #   structures.
     #
     # Errors and limitations:
     # - The tool exits with an error if a required positional
@@ -204,7 +216,8 @@ class VrtNeAdder(InputProcessor):
     #   tags attribute if maximal NER tags are taken from it or
     #   --maximal-only is not specified), if a token line has too few
     #   fields, or if the positional-attributes comment is missing or
-    #   a later one differs from the first one.
+    #   a later one differs from the first one, or (by default) if the
+    #   input already contains named-entity structures.
     # - Structures within a sentence may begin or end within a name,
     #   which results in crossing structures.
     DESCRIPTION = """
@@ -224,7 +237,8 @@ class VrtNeAdder(InputProcessor):
     within a name, of tokens with multiple NER tags at nesting level 0
     (if maximal NER tags are taken from them), and of names not ending
     within a sentence or before the end of input; such names are
-    output without <ne>.
+    output without <ne>. With --existing=replace, it warns once of
+    replacing existing <ne> and <neN> structures.
     """
     ARGSPECS = [
         ('--word = attr:encode_utf8 "word"',
@@ -255,7 +269,15 @@ class VrtNeAdder(InputProcessor):
          '''named-entity structure name is struct: enclose maximal names
             in <struct> and nested names in <structN> (or in embedded
             <struct> with --recursive-nested), with the attributes
-            listed above; struct may not end in a digit'''),
+            listed above; struct may not end in a digit or be text,
+            paragraph or the sentence structure'''),
+        ('--existing = mode "*error|replace"',
+         '''what to do with existing <ne> and <neN> structures (or those
+            named with --ne) in the input: "error": exit with an error;
+            "replace": remove them all (also <neN> with --maximal-only),
+            whatever their attributes, and add new ones, with a single
+            warning; to keep them, add the new structures under another
+            name with --ne'''),
         ('--sentence = struct:encode_utf8 "sentence"',
          '''sentence structure name is struct: a name may not cross the
             end of a struct structure'''),
@@ -280,6 +302,14 @@ class VrtNeAdder(InputProcessor):
                 + '\': it must consist of lower-case letters a-z, digits'
                 ' and underscores, begin with a letter or underscore and'
                 ' not end in a digit')
+        # The text and paragraph structures would otherwise be removed
+        # with --existing=replace and replaced with named-entity
+        # structures
+        if args.ne in (b'text', b'paragraph'):
+            self.error_exit(
+                'Invalid named-entity structure name \''
+                + args.ne.decode('utf-8') + '\': it may not be text or'
+                ' paragraph')
         # The sentence structure would otherwise be added or removed
         # as a named-entity structure
         if re.fullmatch(_ne_structs_pattern(args.ne), args.sentence):
@@ -743,11 +773,39 @@ class VrtNeAdder(InputProcessor):
         # Prefixes of sentence start tags
         sentence_starts = (b'<' + args.sentence + b' ',
                            b'<' + args.sentence + b'>')
+        # Prefixes of possible existing named-entity structure tags,
+        # for a fast test before matching `existing_re`
+        existing_prefixes = (b'<' + args.ne, b'</' + args.ne)
+        # Existing named-entity structure tags: <ne> and <neN>, but not
+        # other structures with the same prefix, such as <nest>
+        existing_re = re.compile(
+            rb'</?(' + _ne_structs_pattern(args.ne) + rb')[ >]')
+        # Whether existing named-entity structures have been warned of
+        existing_warned = False
         for linenum, line in enumerate(inf):
             # The same as ml.ismeta(line) but faster, as this is
             # tested for every line
             if line and line[0] == 60:  # b'<'
                 # Structure or comment line
+                if (line.startswith(existing_prefixes)
+                        and (mo := existing_re.match(line))):
+                    # Existing named-entity structure tag: drop it
+                    # before it affects struct_depth and sentence_depths
+                    if args.existing == 'error':
+                        self.error_exit(
+                            'Input already contains named-entity structure'
+                            ' \'' + mo.group(1).decode('utf-8') + '\'; use'
+                            ' --existing=replace to replace the existing'
+                            ' named-entity structures or --ne to add new'
+                            ' ones under another name',
+                            filename=inf.name, linenr=linenum + 1)
+                    if not existing_warned:
+                        self.warn('Replacing existing named-entity'
+                                  ' structures \''
+                                  + args.ne.decode('utf-8') + '\'',
+                                  filename=inf.name, linenr=linenum + 1)
+                        existing_warned = True
+                    continue
                 if line.startswith(b'</'):
                     # End tag
                     if name and struct_depth <= name.boundary_depth:

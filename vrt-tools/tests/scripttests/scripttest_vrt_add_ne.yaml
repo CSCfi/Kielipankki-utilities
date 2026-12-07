@@ -1933,7 +1933,7 @@
       Turussa	Turku	EnamexLocPpl-E	|EnamexLocPpl-E-0|EnamexLocPpl-E-1|EnamexLocPpl-F-2|	I-LOC
       </sentence>
   output:
-    stdout: |
+    stdout: &output-two-level-each-word |
       <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
       <text a="b">
       <sentence x="1">
@@ -1957,7 +1957,7 @@
     cmdline: vrt-add-ne --recursive-nested
     stdin: *input-two-level-each-word
   output:
-    stdout: |
+    stdout: &output-two-level-each-word-recursive |
       <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
       <text a="b">
       <sentence x="1">
@@ -2071,6 +2071,250 @@
     stdout: ''
     stderr: |
       vrt-add-ne: The sentence structure may not be the named-entity structure or a numbered nested named-entity structure
+
+# With --existing=replace, the text or paragraph structures would be
+# removed
+- name: 'vrt-add-ne: --ne text or paragraph'
+  input:
+    cmdline:
+      - vrt-add-ne --ne text
+      - vrt-add-ne --ne paragraph
+    stdin: *input-two-level-each-word
+  output:
+    returncode: 1
+    stdout: ''
+    stderr:
+      regex: |-
+        ^vrt-add-ne: Invalid named-entity structure name '(text|paragraph)': it may not be text or paragraph\n$
+
+
+# Existing named-entity structures (--existing)
+
+- name: 'vrt-add-ne: Existing ne structures, error'
+  input:
+    cmdline:
+      - vrt-add-ne
+      - vrt-add-ne --existing=error
+    stdin: *output-two-level-each-word
+  output:
+    returncode: 1
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
+      <text a="b">
+      <sentence x="1">
+    stderr: |
+      vrt-add-ne: <stdin>:4: Input already contains named-entity structure 'ne'; use --existing=replace to replace the existing named-entity structures or --ne to add new ones under another name
+
+- name: 'vrt-add-ne: Existing ne1 structure without ne, error'
+  input:
+    cmdline:
+      - vrt-add-ne
+      - vrt-add-ne --maximal-only
+    stdin: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
+      <text a="b">
+      <sentence x="1">
+      a	a	_	|	O
+      <ne1 name="b">
+      b	b	_	|	O
+      </ne1>
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
+      <text a="b">
+      <sentence x="1">
+      a	a	_	|	O
+    stderr: |
+      vrt-add-ne: <stdin>:5: Input already contains named-entity structure 'ne1'; use --existing=replace to replace the existing named-entity structures or --ne to add new ones under another name
+
+# Replacing the output of vrt-add-ne with the same options reproduces
+# it, with a single warning
+- name: 'vrt-add-ne: Existing ne structures, --existing=replace'
+  input:
+    cmdline: vrt-add-ne --existing=replace
+    stdin: *output-two-level-each-word
+  output:
+    stdout: *output-two-level-each-word
+    stderr: |
+      vrt-add-ne: <stdin>:4: Warning: Replacing existing named-entity structures 'ne'
+
+- name: 'vrt-add-ne: Existing ne structures, --existing=replace --recursive-nested'
+  input:
+    cmdline: vrt-add-ne --existing=replace --recursive-nested
+    stdin: *output-two-level-each-word-recursive
+  output:
+    stdout: *output-two-level-each-word-recursive
+    stderr: |
+      vrt-add-ne: <stdin>:4: Warning: Replacing existing named-entity structures 'ne'
+
+# Also the existing neN structures are removed with --maximal-only
+- name: 'vrt-add-ne: Existing ne structures, --existing=replace --maximal-only'
+  input:
+    cmdline: vrt-add-ne --existing=replace --maximal-only
+    stdin: *output-two-level-each-word
+  output:
+    stdout: &output-two-level-each-word-maximal |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
+      <text a="b">
+      <sentence x="1">
+      <ne name="Euroopan Suomen Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Euroopan Suomen Turku" placename_source="ner">
+      Euroopan	Eurooppa	EnamexLocPpl-B	|EnamexLocPpl-B-0|EnamexLocPpl-F-1|	B-LOC
+      Suomen	Suomi	_	|EnamexLocPpl-B-1|EnamexLocPpl-F-2|	I-LOC
+      Turussa	Turku	EnamexLocPpl-E	|EnamexLocPpl-E-0|EnamexLocPpl-E-1|EnamexLocPpl-F-2|	I-LOC
+      </ne>
+      </sentence>
+    stderr: |
+      vrt-add-ne: <stdin>:4: Warning: Replacing existing named-entity structures 'ne'
+
+# Existing tags not matching the names, also within a multi-word
+# name, are removed; <nest> is not a named-entity structure
+- name: 'vrt-add-ne: Existing ne structures within names, --existing=replace'
+  input:
+    cmdline: vrt-add-ne --existing=replace
+    stdin: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
+      <text a="b">
+      <sentence x="1">
+      <ne name="old" fulltype="Old">
+      Agia	Agia	EnamexLocFnc-B	|EnamexLocFnc-B-0|EnamexLocPpl-B-1|	B-LOC
+      </ne>
+      <ne1 name="old1">
+      Napan	nappa	_	|EnamexLocPpl-E-1|	I-LOC
+      vesipuistossa	vesipuisto	EnamexLocFnc-E	|EnamexLocFnc-E-0|	I-LOC
+      </ne1>
+      <nest a="1">
+      ja	ja	_	|	O
+      </nest>
+      </sentence>
+      </text>
+  output:
+    stdout: &output-existing-nest |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
+      <text a="b">
+      <sentence x="1">
+      <ne name="Agia Napan vesipuisto" fulltype="EnamexLocFnc" ex="ENAMEX" type="LOC" subtype="FNC" placename="Agia Napan vesipuisto" placename_source="ner">
+      <ne1 name="Agia Nappa" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Agia Nappa" placename_source="ner">
+      Agia	Agia	EnamexLocFnc-B	|EnamexLocFnc-B-0|EnamexLocPpl-B-1|	B-LOC
+      Napan	nappa	_	|EnamexLocPpl-E-1|	I-LOC
+      </ne1>
+      vesipuistossa	vesipuisto	EnamexLocFnc-E	|EnamexLocFnc-E-0|	I-LOC
+      </ne>
+      <nest a="1">
+      ja	ja	_	|	O
+      </nest>
+      </sentence>
+      </text>
+    stderr: |
+      vrt-add-ne: <stdin>:4: Warning: Replacing existing named-entity structures 'ne'
+
+- name: 'vrt-add-ne: Structure with the prefix ne is not an existing ne structure'
+  input:
+    cmdline: vrt-add-ne
+    stdin: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
+      <text a="b">
+      <sentence x="1">
+      Agia	Agia	EnamexLocFnc-B	|EnamexLocFnc-B-0|EnamexLocPpl-B-1|	B-LOC
+      Napan	nappa	_	|EnamexLocPpl-E-1|	I-LOC
+      vesipuistossa	vesipuisto	EnamexLocFnc-E	|EnamexLocFnc-E-0|	I-LOC
+      <nest a="1">
+      ja	ja	_	|	O
+      </nest>
+      </sentence>
+      </text>
+  output:
+    stdout: *output-existing-nest
+
+# With another named-entity structure, existing ne structures are kept
+# as is
+- name: 'vrt-add-ne: Existing ne structures, --ne'
+  input:
+    cmdline:
+      - vrt-add-ne --ne nex --maximal-only
+      - vrt-add-ne --ne nex --maximal-only --existing=replace
+    stdin: *output-two-level-each-word-maximal
+  output:
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
+      <text a="b">
+      <sentence x="1">
+      <ne name="Euroopan Suomen Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Euroopan Suomen Turku" placename_source="ner">
+      <nex name="Euroopan Suomen Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Euroopan Suomen Turku" placename_source="ner">
+      Euroopan	Eurooppa	EnamexLocPpl-B	|EnamexLocPpl-B-0|EnamexLocPpl-F-1|	B-LOC
+      Suomen	Suomi	_	|EnamexLocPpl-B-1|EnamexLocPpl-F-2|	I-LOC
+      Turussa	Turku	EnamexLocPpl-E	|EnamexLocPpl-E-0|EnamexLocPpl-E-1|EnamexLocPpl-F-2|	I-LOC
+      </nex>
+      </ne>
+      </sentence>
+
+# Existing structures named with --ne are handled as <ne> and <neN>
+# without it
+- name: 'vrt-add-ne: Existing structures named with --ne, error'
+  input:
+    cmdline: vrt-add-ne --ne nex
+    stdin: *output-two-level-each-word-nex
+  output:
+    returncode: 1
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ nerbio2 -->
+      <text a="b">
+      <sentence x="1">
+    stderr: |
+      vrt-add-ne: <stdin>:4: Input already contains named-entity structure 'nex'; use --existing=replace to replace the existing named-entity structures or --ne to add new ones under another name
+
+- name: 'vrt-add-ne: Existing structures named with --ne, --existing=replace'
+  input:
+    cmdline: vrt-add-ne --ne nex --existing=replace
+    stdin: *output-two-level-each-word-nex
+  output:
+    stdout: *output-two-level-each-word-nex
+    stderr: |
+      vrt-add-ne: <stdin>:4: Warning: Replacing existing named-entity structures 'nex'
+
+# Replacing reproduces the output also with structures crossing names
+- name: 'vrt-add-ne: Existing ne structures crossing other structures, --existing=replace'
+  input:
+    cmdline: vrt-add-ne --existing=replace
+    stdin: &output-crossing-structure |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ -->
+      <text>
+      <sentence>
+      <ne name="Agia Napan vesipuisto" fulltype="EnamexLocFnc" ex="ENAMEX" type="LOC" subtype="FNC" placename="Agia Napan vesipuisto" placename_source="ner">
+      <ne1 name="Agia Nappa" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Agia Nappa" placename_source="ner">
+      Agia	Agia	EnamexLocFnc-B	|EnamexLocFnc-B-0|EnamexLocPpl-B-1|
+      <hi>
+      Napan	nappa	_	|EnamexLocPpl-E-1|
+      </ne1>
+      </hi>
+      vesipuistossa	vesipuisto	EnamexLocFnc-E	|EnamexLocFnc-E-0|
+      </ne>
+      </sentence>
+      </text>
+  output:
+    stdout: *output-crossing-structure
+    stderr: |
+      vrt-add-ne: <stdin>:4: Warning: Replacing existing named-entity structures 'ne'
+
+# Unmatched existing tags and a last line without a newline are removed
+- name: 'vrt-add-ne: Unbalanced existing ne tags, --existing=replace'
+  input:
+    cmdline: vrt-add-ne --existing=replace
+    stdin: "<!-- #vrt positional-attributes: word lemma nertag2 nertags2/ -->\n<text>\n</ne>\n<sentence>\n<ne0>\nMatti\tMatti\tEnamexPrsHum-F\t|EnamexPrsHum-F-0|\n</sentence>\n</text>\n<ne>"
+  output:
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ -->
+      <text>
+      <sentence>
+      <ne name="Matti" fulltype="EnamexPrsHum" ex="ENAMEX" type="PRS" subtype="HUM" placename="" placename_source="">
+      Matti	Matti	EnamexPrsHum-F	|EnamexPrsHum-F-0|
+      </ne>
+      </sentence>
+      </text>
+    stderr: |
+      vrt-add-ne: <stdin>:3: Warning: Replacing existing named-entity structures 'ne'
 
 
 # Maximal NER tags from the multiple NER tags attribute (nesting level
