@@ -80,8 +80,8 @@ path to the reviewers as that command).
 - **Public repository.** Never add corpus data (beyond small test inputs),
   passwords, keys or internal host details to a fix or a test.
 - **Checkpoints.** After each step, stop and wait for the user's decisions.
-  Present findings numbered by step (`B1`, `V1`, `C1`, `S1`, `D1`, ...) and let
-  the user answer in free text, for example "fix B1, B3; reject B2:
+  Present findings numbered by step (`B1`, `V1`, `C1`, `S1`, `D1`, `F1`, ...)
+  and let the user answer in free text, for example "fix B1, B3; reject B2:
   intended, because ...; defer C4; discuss S1". Do not use question dialogs for
   findings. Ask about any finding the answer leaves undecided.
 - **Ledger.** Keep `<scratchpad>/review-<branch with / replaced by ->/ledger.md`
@@ -212,10 +212,15 @@ the diff.
 
 ## 9. Final check of the fixes
 
-1. Run `/code-review low` through the Skill tool with no target: its default
-   target, the uncommitted diff, is exactly the fixes of steps 7 and 8 (mention
-   the new files, as untracked files may not be included). Present findings; fix
-   approved ones.
+1. Bring the ledger up to date, then launch a `general-purpose` subagent with
+   the "Fix review" prompt and the common part from `prompts.md`. It checks the
+   fixes of steps 7 and 8 (the uncommitted diff and the new files) against the
+   findings and the user's decisions in the ledger: whether each fix resolves
+   its finding as decided, misses other occurrences, breaks something, or goes
+   beyond the approved findings. A generic code review of the uncommitted diff
+   lacks that context and has found little here. Present the `F` findings; fix
+   the approved ones and record them in the ledger. If those fixes are more than
+   small corrections, ask whether to run the fix review again.
 2. Run the full checks (section "Checks") and compare with the baseline. Report
    new failures verbatim, and also baseline failures that now pass.
 

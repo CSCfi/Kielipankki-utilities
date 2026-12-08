@@ -6,8 +6,9 @@ the placeholders: `{repo}` (absolute path of the worktree), `{branch}`, `{mb}`
 setup), `{new_files}` (new untracked files created by the review, or "none"),
 `{conventions}` (the path of `CLAUDE.md`, or `git show master:CLAUDE.md`),
 `{reader}` (the user's expertise, from `--expertise` or its default), `{prefix}`
-(finding ID prefix) and `{extra}` (the user's extra instructions, or "none").
-Append the common part to each prompt.
+(finding ID prefix), `{extra}` (the user's extra instructions, or "none") and,
+where used, `{ledger}` (the path of the review ledger). Append the common part
+to each prompt, except where a prompt says otherwise.
 
 ## Common part (append to every prompt)
 
@@ -249,13 +250,62 @@ level of detail of neighbouring docstrings and usage texts, British English with
 can be applied as is.
 ```
 
+## Fix review (prefix F)
+
+Used in step 9. Append the common part; this prompt narrows its scope to the
+fixes.
+
+```
+This review checks the fixes made during the review of the branch, not the
+branch as a whole. The fixes are the uncommitted changes (`git diff HEAD`) and
+the new untracked files listed above (read them in full). The committed branch
+({mb}..HEAD) was reviewed in earlier steps and is context here: report problems
+in it only when a fix relies on them or makes them worse.
+
+The review ledger {ledger} lists the findings of the earlier steps (prefixes B,
+V, C, S, D), the user's decision on each (fix, reject, defer, or fix in a
+specific way) with the user's reasons, and what was changed. Read it first. The
+fixes and the ledger were written by the same agent: check the fixes against
+the findings, the decisions and the code, not against the ledger's account of
+what was changed.
+
+1. Resolution: does each fix the user approved resolve its finding fully and in
+   the way the user decided? A fix of only the reported line when the finding
+   describes a pattern, or one that departs from the user's decision without a
+   reason recorded in the ledger, is a finding.
+2. Completeness: the same problem elsewhere in the branch's diff
+   (`git diff {mb}`), for example in a sibling tool, another code path or the
+   tests. For renames (identifiers, options, messages, structure or attribute
+   names), remaining uses of the old name in the tracked files (`git grep`):
+   usage text, tests, `README.md`, and callers in `scripts/` and `corp/`.
+3. New bugs: a bug review of the changed lines with their surrounding code,
+   for example wrong conditions, cases no longer handled, changed behaviour of
+   existing paths, wrong line numbers in messages, mixing `str` and `bytes`, or
+   features newer than Python 3.10.
+4. Interactions: fixes that touch the same code or depend on each other.
+   Documentation fixes (D) must match the final code, including code changed by
+   other fixes; the usage text (`-h`) must match the final behaviour.
+5. Tests: does each fix that changes behaviour come with a test where the
+   finding or the user called for one, and does the test fail without the fix?
+   Check the latter in a temporary detached worktree at HEAD under /tmp with
+   only the test changes applied (`git diff HEAD -- <changed test files>`
+   applied with `git apply`, plus copies of the new test files): each new or
+   changed test case that still passes there tests no fix. Remove the worktree
+   afterwards. Expected outputs must be plausible, not just captured from the
+   current output.
+6. Scope: changes in the diff that no approved finding accounts for, and
+   changes made for findings the user rejected or deferred.
+
+Give in each finding the ID of the original finding it concerns, if any.
+```
+
 ## Commit message review (prefix M)
 
-This prompt is used on its own, without the common part. Also fill in `{ledger}`
-(the path of the review ledger), `{msgdir}` (the directory for the proposed
-messages, `<ledger dir>/msgs`) and `{commits}` (the short SHAs of the commits to
-review: the foldable commits). The same guidance applies to the messages of new
-commits drafted in step 10 and of split or joined commits drafted in step 11.
+This prompt is used on its own, without the common part. Also fill in `{msgdir}`
+(the directory for the proposed messages, `<ledger dir>/msgs`) and `{commits}`
+(the short SHAs of the commits to review: the foldable commits). The same
+guidance applies to the messages of new commits drafted in step 10 and of split
+or joined commits drafted in step 11.
 
 ```
 Review the commit messages of the commits {commits} of branch {branch} in the
