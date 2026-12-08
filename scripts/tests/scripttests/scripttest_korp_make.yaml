@@ -1416,19 +1416,160 @@
 
 - name: 'korp-make: ne structures already in the input'
   input:
-    # The ne structures added by vrt-add-ne are not added again
+    # Existing ne structures are an error by default
     cmdline: |
       PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
       vrt-add-ne < in.vrt > in-ne.vrt &&
       korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
-          testcorp in-ne.vrt &&
+          testcorp in-ne.vrt
+    file:in.vrt: *vrt-ne-sentences
+  output:
+    returncode: 1
+    stderr:
+      regex: |-
+        ^vrt-add-ne: <stdin>:[0-9]+: Input already contains named-entity structure 'ne'; .*\nkorp-make: Terminating due to errors in subprocess vrt-add-ne \(exit code 1\); if the input already has ne structures, use --existing-ne-structs=replace or --no-name-attrs\n$
+    file:corpora/vrt/testcorp/testcorp.stages:
+      not-contains: 'add_ne_structs:'
+
+- name: 'korp-make: ne structures already in the input, replace'
+  input:
+    # The ne structures added by vrt-add-ne are replaced with the same
+    # ones, with the abbreviated option (whose value is
+    # case-insensitive) and with the full name in the configuration
+    # file
+    cmdline:
+    - |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      vrt-add-ne < in.vrt > in-ne.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --existing-ne-structs=Replace testcorp in-ne.vrt &&
+      grep -c '^<ne' corpora/vrt/testcorp/testcorp.vrt &&
+      grep '^add_ne_structs:' corpora/vrt/testcorp/testcorp.stages
+    - |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      vrt-add-ne < in.vrt > in-ne.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --config-file=korp-make.conf testcorp in-ne.vrt &&
+      grep -c '^<ne' corpora/vrt/testcorp/testcorp.vrt &&
+      grep '^add_ne_structs:' corpora/vrt/testcorp/testcorp.stages
+    file:in.vrt: *vrt-ne-sentences
+    file:korp-make.conf: |
+      existing-ne-structures = replace
+  output:
+    stdout: |
+      5
+      add_ne_structs: done
+    stderr:
+      regex: |-
+        ^vrt-add-ne: <stdin>:[0-9]+: Warning: Replacing existing named-entity structures 'ne'\n$
+
+- name: 'korp-make: ne structures already in the input, --no-name-attrs'
+  input:
+    # The existing ne structures are kept
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      vrt-add-ne < in.vrt > in-ne.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-name-attrs testcorp in-ne.vrt &&
       grep -c '^<ne' corpora/vrt/testcorp/testcorp.vrt &&
       grep '^add_ne_structs:' corpora/vrt/testcorp/testcorp.stages
     file:in.vrt: *vrt-ne-sentences
   output:
     stdout: |
       5
-      add_ne_structs: already present in input
+      add_ne_structs: requested not to add
+
+- name: 'korp-make: ne structures already in the input, rerun'
+  input:
+    # The error is repeated on a rerun reusing the VRT file of the
+    # failed run (in-ne.vrt is older), as the ne structures are not
+    # marked as added by korp-make
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      vrt-add-ne < in.vrt > in-ne.vrt &&
+      touch -d "1 minute ago" in-ne.vrt &&
+      { korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+            testcorp in-ne.vrt;
+        korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+            testcorp in-ne.vrt; }
+    file:in.vrt: *vrt-ne-sentences
+  output:
+    returncode: 1
+    stderr:
+      regex: |-
+        ^(vrt-add-ne: <stdin>:[0-9]+: Input already contains named-entity structure 'ne'; .*\nkorp-make: Terminating due to errors in subprocess vrt-add-ne .*\n){2}$
+    file:corpora/vrt/testcorp/testcorp.stages:
+      not-contains: 'add_ne_structs:'
+
+- name: 'korp-make: ne structures added on a previous run'
+  input:
+    # A rerun with other options reuses the VRT file of the previous
+    # run (in.vrt is older) and replaces the ne structures that
+    # korp-make added to it
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      touch -d "1 minute ago" in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture testcorp in.vrt &&
+      grep -c '^<ne' corpora/vrt/testcorp/testcorp.vrt &&
+      grep '^add_ne_structs:' corpora/vrt/testcorp/testcorp.stages
+    file:in.vrt: *vrt-ne-sentences
+  output:
+    stdout: |
+      5
+      add_ne_structs: done
+    stderr:
+      regex: |-
+        ^vrt-add-ne: <stdin>:[0-9]+: Warning: Replacing existing named-entity structures 'ne'\n$
+
+- name: 'korp-make: --generate-input-from-data with ne structures in the corpus'
+  input:
+    # The ne structures decoded from the corpus are kept
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --generate-input-from-data testcorp &&
+      grep '^add_ne_structs:' corpora/vrt/testcorp/testcorp.stages
+    file:in.vrt: *vrt-ne-sentences
+  output:
+    stdout: |
+      add_ne_structs: already present in corpus data
+
+- name: 'korp-make: --generate-input-from-data with ne structures in the corpus, replace'
+  input:
+    cmdline: |
+      PATH=$(dirname "$(command -v korp-make)")/../vrt-tools:$PATH &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --no-lemgrams testcorp in.vrt &&
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --no-wordpicture --generate-input-from-data \
+          --existing-ne-structs=replace testcorp &&
+      grep -c '^<ne' corpora/vrt/testcorp/testcorp.vrt &&
+      grep '^add_ne_structs:' corpora/vrt/testcorp/testcorp.stages
+    file:in.vrt: *vrt-ne-sentences
+  output:
+    stdout: |
+      5
+      add_ne_structs: done
+    stderr:
+      regex: |-
+        ^vrt-add-ne: <stdin>:[0-9]+: Warning: Replacing existing named-entity structures 'ne'\n$
+
+- name: 'korp-make: Invalid --existing-ne-structs'
+  input:
+    cmdline: |
+      korp-make -c "$PWD/corpora" --no-package --no-logging --quiet \
+          --existing-ne-structs=keep testcorp in.vrt
+    file:in.vrt: *vrt-ne-sentences
+  output:
+    returncode: 1
+    stderr: |
+      korp-make: Invalid mode in --existing-ne-structs: allowed values are "error" and "replace".
+    file:corpora/vrt/testcorp/testcorp.stages: null
 
 - name: 'korp-make: Augmenting with nertag2 and nertags2'
   input:
