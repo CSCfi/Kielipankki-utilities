@@ -214,10 +214,11 @@ class VrtNeAdder(InputProcessor):
     #   attribute is missing (including a maximal NER tag attribute
     #   specified with a non-default --nertag, and the multiple NER
     #   tags attribute if maximal NER tags are taken from it or
-    #   --maximal-only is not specified), if a token line has too few
-    #   fields, or if the positional-attributes comment is missing or
-    #   a later one differs from the first one, or (by default) if the
-    #   input already contains named-entity structures.
+    #   --maximal-only is not specified), if the number of fields on a
+    #   token line differs from that of positional attributes, or if
+    #   the positional-attributes comment is missing or a later one
+    #   differs from the first one, or (by default) if the input
+    #   already contains named-entity structures.
     # - Structures within a sentence may begin or end within a name,
     #   which results in crossing structures.
     DESCRIPTION = """
@@ -850,7 +851,7 @@ class VrtNeAdder(InputProcessor):
             else:
                 # Token line
                 attrs = line.rstrip(b'\r\n').split(b'\t')
-                if len(attrs) < num_attrs:
+                if len(attrs) != num_attrs:
                     if attrs == [b'']:
                         # Drop empty lines
                         continue

@@ -175,6 +175,27 @@
     stderr: |
       vrt-add-ne: <stdin>:5: Token line has 3 fields, 4 expected
 
+- name: 'vrt-add-ne: Too many fields on a token line'
+  input:
+    cmdline: vrt-add-ne
+    stdin: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ -->
+      <text a="b">
+      <sentence x="y">
+      a	a	_	|
+      b	b	_	|	c
+      </sentence>
+      </text>
+  output:
+    returncode: 1
+    stdout: |
+      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ -->
+      <text a="b">
+      <sentence x="y">
+      a	a	_	|
+    stderr: |
+      vrt-add-ne: <stdin>:5: Token line has 5 fields, 4 expected
+
 - name: 'vrt-add-ne: Empty lines'
   input:
     cmdline: vrt-add-ne
@@ -1654,7 +1675,7 @@
       <!-- FiNER most likely would not tag them this way. -->
       <sentence x="2">
       Turun	Turku	EnamexPrsTit-B	|EnamexPrsTit-B-0|EnamexOrgCrp-B-1|EnamexOrgCrp-B-2|EnamexLocPpl-B-3|EnamexLocPpl-F-4|	B-PRS
-      ja	ja	_	|		I-PRS
+      ja	ja	_	|	I-PRS
       Porin	Pori	_	|EnamexLocPpl-F-4|	I-PRS
       läänin	lääni	_	|EnamexLocPpl-E-3|	I-PRS
       lääninhallituksen	lääninhallitus	_	|EnamexOrgCrp-E-2|	I-PRS
@@ -1705,7 +1726,7 @@
       <ne4 name="Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Turku" placename_source="ner">
       Turun	Turku	EnamexPrsTit-B	|EnamexPrsTit-B-0|EnamexOrgCrp-B-1|EnamexOrgCrp-B-2|EnamexLocPpl-B-3|EnamexLocPpl-F-4|	B-PRS
       </ne4>
-      ja	ja	_	|		I-PRS
+      ja	ja	_	|	I-PRS
       <ne4 name="Pori" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Pori" placename_source="ner">
       Porin	Pori	_	|EnamexLocPpl-F-4|	I-PRS
       </ne4>
@@ -1789,7 +1810,7 @@
       <ne name="Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Turku" placename_source="ner">
       Turun	Turku	EnamexPrsTit-B	|EnamexPrsTit-B-0|EnamexOrgCrp-B-1|EnamexOrgCrp-B-2|EnamexLocPpl-B-3|EnamexLocPpl-F-4|	B-PRS
       </ne>
-      ja	ja	_	|		I-PRS
+      ja	ja	_	|	I-PRS
       <ne name="Pori" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Pori" placename_source="ner">
       Porin	Pori	_	|EnamexLocPpl-F-4|	I-PRS
       </ne>
@@ -1866,7 +1887,7 @@
       <sentence x="2">
       <ne name="Turun ja Porin läänin lääninhallituksen talousvaliokunnan puheenjohtaja" fulltype="EnamexPrsTit" ex="ENAMEX" type="PRS" subtype="TIT" placename="" placename_source="">
       Turun	Turku	EnamexPrsTit-B	|EnamexPrsTit-B-0|EnamexOrgCrp-B-1|EnamexOrgCrp-B-2|EnamexLocPpl-B-3|EnamexLocPpl-F-4|	B-PRS
-      ja	ja	_	|		I-PRS
+      ja	ja	_	|	I-PRS
       Porin	Pori	_	|EnamexLocPpl-F-4|	I-PRS
       läänin	lääni	_	|EnamexLocPpl-E-3|	I-PRS
       lääninhallituksen	lääninhallitus	_	|EnamexOrgCrp-E-2|	I-PRS
@@ -2593,7 +2614,7 @@
       <!-- FiNER most likely would not tag them this way. -->
       <sentence x="2">
       Turun	Turku	|EnamexPrsTit-B-0|EnamexOrgCrp-B-1|EnamexOrgCrp-B-2|EnamexLocPpl-B-3|EnamexLocPpl-F-4|	B-PRS
-      ja	ja	|		I-PRS
+      ja	ja	|	I-PRS
       Porin	Pori	|EnamexLocPpl-F-4|	I-PRS
       läänin	lääni	|EnamexLocPpl-E-3|	I-PRS
       lääninhallituksen	lääninhallitus	|EnamexOrgCrp-E-2|	I-PRS
@@ -2644,7 +2665,7 @@
       <ne4 name="Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Turku" placename_source="ner">
       Turun	Turku	|EnamexPrsTit-B-0|EnamexOrgCrp-B-1|EnamexOrgCrp-B-2|EnamexLocPpl-B-3|EnamexLocPpl-F-4|	B-PRS
       </ne4>
-      ja	ja	|		I-PRS
+      ja	ja	|	I-PRS
       <ne4 name="Pori" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Pori" placename_source="ner">
       Porin	Pori	|EnamexLocPpl-F-4|	I-PRS
       </ne4>
@@ -2714,7 +2735,7 @@
       <!-- FiNER most likely would not tag them this way. -->
       <sentence x="2">
       Turun	Turku	|EnamexPrsTit-B-0|EnamexOrgCrp-B-1|EnamexOrgCrp-B-2|EnamexLocPpl-B-3|EnamexLocPpl-F-4|	B-PRS
-      ja	ja	|		I-PRS
+      ja	ja	|	I-PRS
       Porin	Pori	|EnamexLocPpl-F-4|	I-PRS
       läänin	lääni	|EnamexLocPpl-E-3|	I-PRS
       lääninhallituksen	lääninhallitus	|EnamexOrgCrp-E-2|	I-PRS
@@ -2765,7 +2786,7 @@
       <ne name="Turku" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Turku" placename_source="ner">
       Turun	Turku	|EnamexPrsTit-B-0|EnamexOrgCrp-B-1|EnamexOrgCrp-B-2|EnamexLocPpl-B-3|EnamexLocPpl-F-4|	B-PRS
       </ne>
-      ja	ja	|		I-PRS
+      ja	ja	|	I-PRS
       <ne name="Pori" fulltype="EnamexLocPpl" ex="ENAMEX" type="LOC" subtype="PPL" placename="Pori" placename_source="ner">
       Porin	Pori	|EnamexLocPpl-F-4|	I-PRS
       </ne>
@@ -2835,7 +2856,7 @@
       <!-- FiNER most likely would not tag them this way. -->
       <sentence x="2">
       Turun	Turku	|EnamexPrsTit-B-0|EnamexOrgCrp-B-1|EnamexOrgCrp-B-2|EnamexLocPpl-B-3|EnamexLocPpl-F-4|	B-PRS
-      ja	ja	|		I-PRS
+      ja	ja	|	I-PRS
       Porin	Pori	|EnamexLocPpl-F-4|	I-PRS
       läänin	lääni	|EnamexLocPpl-E-3|	I-PRS
       lääninhallituksen	lääninhallitus	|EnamexOrgCrp-E-2|	I-PRS
@@ -2877,7 +2898,7 @@
       <sentence x="2">
       <ne name="Turun ja Porin läänin lääninhallituksen talousvaliokunnan puheenjohtaja" fulltype="EnamexPrsTit" ex="ENAMEX" type="PRS" subtype="TIT" placename="" placename_source="">
       Turun	Turku	|EnamexPrsTit-B-0|EnamexOrgCrp-B-1|EnamexOrgCrp-B-2|EnamexLocPpl-B-3|EnamexLocPpl-F-4|	B-PRS
-      ja	ja	|		I-PRS
+      ja	ja	|	I-PRS
       Porin	Pori	|EnamexLocPpl-F-4|	I-PRS
       läänin	lääni	|EnamexLocPpl-E-3|	I-PRS
       lääninhallituksen	lääninhallitus	|EnamexOrgCrp-E-2|	I-PRS
