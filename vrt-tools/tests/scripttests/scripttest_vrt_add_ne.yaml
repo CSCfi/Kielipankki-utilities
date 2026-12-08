@@ -147,7 +147,6 @@
       <text a="b">
       a	a	_	|
       </text>
-      <!-- #vrt positional-attributes: word lemma nertag2 nertags2/ -->
       <text a="c">
       b	b	_	|
       </text>

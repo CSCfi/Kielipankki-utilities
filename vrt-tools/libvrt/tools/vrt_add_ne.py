@@ -217,8 +217,9 @@ class VrtNeAdder(InputProcessor):
     #   --maximal-only is not specified), if the number of fields on a
     #   token line differs from that of positional attributes, or if
     #   the positional-attributes comment is missing or a later one
-    #   differs from the first one, or (by default) if the input
-    #   already contains named-entity structures.
+    #   differs from the first one (a later identical one is dropped),
+    #   or (by default) if the input already contains named-entity
+    #   structures.
     # - Structures within a sentence may begin or end within a name,
     #   which results in crossing structures.
     DESCRIPTION = """
@@ -836,6 +837,9 @@ class VrtNeAdder(InputProcessor):
                             'Positional-attributes comment differs from the'
                             ' first one',
                             filename=inf.name, linenr=linenum + 1)
+                    else:
+                        # Drop a later comment identical to the first
+                        continue
                 if name:
                     # Inside a name
                     name.lines.append(line)
