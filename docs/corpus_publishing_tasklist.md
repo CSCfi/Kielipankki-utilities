@@ -52,8 +52,10 @@ Enter a new resource to the pipeline
 Publish the source data in Download
 # [ ]  Prepare for publishing the source data in Download
 # [ ]  Package and upload the source data
+## [ ]  Test the download package
 ## [ ]  Upload to the download service
 ## [ ]  Create an LBR record for a RES-licensed corpus
+## [ ]  Test the package in the download service
 # [ ]  Announce the publication of the source data in Download
 # [ ]  Clean up after publishing the source data in Download
 
@@ -78,8 +80,10 @@ Publish the VRT data in Download
 # [ ]  Prepare for publishing the VRT data in Download
 # [ ]  Acquire the VRT data
 # [ ]  Package and upload the VRT data
+## [ ]  Test the download package
 ## [ ]  Upload to the download service
 ## [ ]  Create an LBR record for a RES-licensed corpus
+## [ ]  Test the package in the download service
 # [ ]  Announce the publication of the VRT data in Download (as release candidate if needed)
 # [ ]  Clean up after publishing the VRT in Download (remove release candidate status if needed) 
 ```
@@ -372,6 +376,33 @@ The following lists should contain the tasks required for publishing a corpus. T
 \\
 ```
 
+
+### _shortname_: Test the download package
+
+```
+Test the package in download_preview, before it is uploaded to the download server. 
+
+*Location of the files to be tested:* (Typically, a folder 'shortname' under download_preview in HPC.)
+*List of the files to be tested:* (corpus package(s), README.txt and LICENSE.txt, maybe RELEASE_CANDIDATE.txt)
+*Encrypted* (yes/no) (If using encryption for internal processing, testing might be possible on the unencrypted data on HFST: add location)
+
+*Resource title in English:* 
+*Resource title in Finnish:*
+*Shortname:*
+
+*Metadata:*
+*Access location:*
+*Resource group page:*
+
+*License label:*
+*License page (English):*
+*License page (Finnish):*
+*Rightholder:*
+
+*Additional notes:* (details regarding the package(s), the tester should be aware of)
+
+```
+
 <a name="csc_upload"></a>
 ### _shortname_: Upload to the download service
 
@@ -413,6 +444,25 @@ Create the LBR record, or update the existing one, according to the information 
 
 
 
+
+```
+
+### _shortname_: Test the package in the download service
+
+```
+
+*Directory in the download service:* https://www.kielipankki.fi/download/shortname…
+*List of the published files:* (corpus package(s), README.txt and LICENSE.txt, maybe RELEASE_CANDIDATE.txt)
+*Description text of the download directory:* (resource (group) name in English)
+*Link from the directory description:* (resource group PID)
+
+In case there are subfolders for different versions of the resource, e.g. src and vrt:
+*Description text of the subfolder:* (name of the resource version in English)
+*Link from the subfolder description:* (metadata PID)
+
+*Description text/title of individual resource packages:* (license label, e.g. CC-BY-NC)
+*Link from the resource package description* (PID of the license page in English):
+*Access restrictions:* public access / ACA license / RES license (please describe)
 
 ```
 
