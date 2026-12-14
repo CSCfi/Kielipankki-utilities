@@ -66,6 +66,7 @@ Publish the resource in Korp
 # [ ]  Create a Korp corpus package (korp-make)
 # [ ]  Create the Korp corpus configuration
 # [ ]  Create a Korp test version
+## [ ]  Test the Korp test version
 ## [ ]  Create an LBR record for a RES-licensed corpus
 # [ ]  Publish the corpus in Korp as release candidate
 # [ ]  Install the corpus package on the Korp server
@@ -399,7 +400,7 @@ Test the package in download_preview, before it is uploaded to the download serv
 *License page (Finnish):*
 *Rightholder:*
 
-*Additional notes:* (details regarding the package(s), the tester should be aware of)
+*Additional notes:* (details of the package(s) that the tester should be aware of)
 
 ```
 
@@ -576,6 +577,29 @@ In case there are subfolders for different versions of the resource, e.g. src an
 # [ ] _*?GITHUB*_ Fix Korp configuration and re-publish (if needed)
 # [ ] _*?META*_ Check whether additional information about the resource (e.g. its format, content, annotation, statistics) should be provided. If needed, create additional Jira tickets (e.g. for creating this additional information and for publishing it, e.g. on the resource group page) and assign them forward.
 \\
+```
+
+### _shortname_: Test the Korp test version
+
+```
+*Link to the test version in Korp:*
+*Access restrictions:*
+
+*Resource title in English:* 
+*Resource title in Finnish:* 
+*Shortname:* 
+
+*Metadata:* 
+*Access location:* 
+*Resource group page:*
+
+*License label:*
+*License page (English):*
+*License page (Finnish):*
+*Rightholder:*
+
+*Additional notes:* (details of the resource that the tester should be aware of)
+
 ```
 
 ### _shortname_: Publish the corpus in Korp as release candidate
